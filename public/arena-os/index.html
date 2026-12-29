@@ -34,9 +34,9 @@
 
   /* the camel from c-a-m-e-l.org, walking in the space over the box; place() puts it midway, over the open panel too */
   #camel { position: absolute; left: calc(50% - 22.5px); top: -22px; width: 45px; height: 43.5px; visibility: hidden; }
-  :is(#camel, #walk) img { display: block; width: 100%; height: 100%; image-rendering: pixelated; opacity: .05; }   /* the menu bar's grey (--bar) */
-  @media (prefers-color-scheme: dark) { :is(#camel, #walk) img { filter: invert(1); opacity: .102; } }
-  :is(#camel, #walk a):focus-visible { outline: 2px solid #6f7bff; outline-offset: 4px; }
+  #camel img { display: block; width: 100%; height: 100%; image-rendering: pixelated; opacity: .05; }   /* the menu bar's grey (--bar) */
+  @media (prefers-color-scheme: dark) { #camel img { filter: invert(1); opacity: .102; } }
+  #camel:focus-visible { outline: 2px solid #6f7bff; outline-offset: 4px; }
   .ready:not(.capturing) #camel.on { visibility: visible; } .moves #camel { transition: transform .5s cubic-bezier(.2,.8,.2,1); }   /* along with the panel */
   #panel { position: absolute; left: 0; right: 0; top: 0; width: min(350px, 100% - 16px); height: 694px; margin: 0 auto; border: 0; border-radius: 10px; z-index: 2;
            background: var(--bg); visibility: hidden; box-shadow: 0 0 0 1px transparent; }
@@ -196,10 +196,6 @@
     #phone .slide { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; will-change: transform, opacity; }
     #glass { position: relative; flex: none; align-self: center; width: var(--sq); height: var(--sq); border: 1px dashed #fffc; border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; color: #fff;
       background: #ffffff0d; -webkit-backdrop-filter: blur(9px) saturate(1.2) brightness(.6); backdrop-filter: blur(9px) saturate(1.2) brightness(.6); }
-    /* the camel, midway between the buttons and the Dock (the margins undo the gap over it and the padding under it); not where there's no room */
-    #walk { flex: 1 1 0; min-height: 0; margin: -32px 0 -24px; container-type: size; display: flex; align-items: center; justify-content: center; }
-    #walk a { width: 45px; height: 43.5px; -webkit-tap-highlight-color: transparent; } #walk img { filter: invert(1); opacity: .102; }
-    @container (max-height: 75px) { #walk a { display: none; } }
     /* the bend at the glass's edge: the same picture again, larger, seen only along the sides */
     #rim { position: absolute; inset: 0; --m: #000, #0000 26px calc(100% - 26px), #000; -webkit-mask: linear-gradient(90deg, var(--m)), linear-gradient(var(--m)); mask: linear-gradient(90deg, var(--m)), linear-gradient(var(--m)); }
     #bend { position: absolute; transform: scale(1.22); overflow: hidden; } #bend .slide { filter: blur(9px) saturate(1.2) brightness(.62); }
@@ -224,7 +220,6 @@
   /* on its side: the box, and the buttons beside it */
   @media (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
     .mac #stage, .mac #stage.open { min-height: 280px; --sq: calc(max(100dvh - 36px, 280px) - 62px); }
-    #walk { display: none; }
     .mac #phone { flex-direction: row; padding: 46px 24px 16px; gap: 24px; } #ways { flex: 1; align-self: stretch; align-content: start; } .mac #dock { left: calc(50% + var(--sq) / 2 + 12px); bottom: 12px; }
   }
 </style>
@@ -255,7 +250,6 @@
       <div id="tools"><button aria-label="Capture a region" data-say="Drag to screenshot part of the screen · ⌘⇧6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M11 4h2M11 20h2M4 11v2M20 11v2"/></svg></button><button aria-label="Record the screen" data-say="Drag the area, then press Stop · ⌘⇧7"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="f" cx="12" cy="12" r="3.4"/></svg></button><button aria-label="Capture a window" data-say="Click any window to screenshot it · ⌘⇧8"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.5 5h-5L8 7H5a1.5 1.5 0 0 0-1.5 1.5v8.5A1.5 1.5 0 0 0 5 18.5h14a1.5 1.5 0 0 0 1.5-1.5V8.5A1.5 1.5 0 0 0 19 7h-3z"/><circle cx="12" cy="12.5" r="3"/></svg></button><button aria-label="Choose files" data-say="Pick them here, or drag them in · ⌘⇧9"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button><button aria-label="Paste text" data-say="Add copied text as its own block · ⌘V"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="4.5" width="12" height="16" rx="1.5"/><path d="M9.5 4.5V3.5h5v1M9 11h6M9 14.5h4"/></svg></button></div>
       <p>Files, screenshots, recordings</p></div>
     <div id="ways"><button id="send">AirDrop to my Mac</button><a id="mail">Email myself</a><button id="copy">Copy link</button></div>
-    <div id="walk"><a href="https://c-a-m-e-l.org/" target="_blank" rel="noopener" aria-label="c-a-m-e-l.org" draggable="false"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/camel-still.gif"><img src="media/camel.gif" alt="" draggable="false"></picture></a></div>
   </section>
 
   <footer>
