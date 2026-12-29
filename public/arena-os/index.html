@@ -398,6 +398,15 @@ void main() {
     $('dl').addEventListener('click', (e) => { if (phone.matches) { e.preventDefault(); e.stopImmediatePropagation(); send(); } });   // the Dock's app, too
   })();
 </script>
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+  {
+    const got = (e) => { if (e.target.closest?.('a[href$=".dmg"]')) va('pageview', { path: '/arena-os/download' }); };
+    const panel = document.getElementById('panel'), inside = () => panel.contentDocument?.addEventListener('click', got);
+    document.addEventListener('click', got); panel.addEventListener('load', inside); inside();
+  }
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 <script src="wallpapers.js"></script>
 <script>
   const $ = (id) => document.getElementById(id), stage = $('stage'), panel = $('panel');
