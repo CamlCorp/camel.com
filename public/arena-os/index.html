@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en" data-no-theme-toggle>
+<head>
+<meta charset="utf-8">
+<base href="/arena-os/">
+<link rel="canonical" href="https://c-a-m-e-l.org/arena-os">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>arenaOS</title>
+<meta name="description" content="Drag, screenshot, or record anything on your Mac, and connect it to an Are.na channel.">
+<link rel="icon" href="favicon.svg?v=silver2" type="image/svg+xml">
+<link rel="icon" href="favicon.png?v=silver2" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=silver2">
+<!--
+  Home, as the drop box (from the Paper file "Macarena"): the app's own panel in the middle, showing only its drop
+  area. Around it, somewhere new on every load: two files from the desktop, and a screenshot and a screen recording
+  being taken, each with a thin, straight dashed line towards the box. The pictures are every wallpaper macOS has (wallpapers.js),
+  new ones each visit and each time a thing comes back out of the box; none repeats until all have been shown. Drag one in (or drop your own) and the rest of the panel appears.
+  The panel is the real one (app/index.html), so everything in it behaves as in the
+  app; this page only swaps what macOS does for it: capture region / window / record work on this page itself.
+  Bottom left, the Mac's Finder face is over the words: it blinks, faster and harder, until its eyes open as
+  Are.na's stars, then goes back. Pointing at it opens them at once, and they stay open.
+  Nothing else moves by itself but the two captures: a thing follows the pointer exactly, and stays where it's let go.
+-->
+<style>
+  :root { color-scheme: light; --bg: #fff; --fg: #000; --meta: #6b6b6b; --edge: #00000024; --line: #d6d6d6; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg: #000; --fg: #fff; --meta: #a6a6a6; --edge: #ffffff2b; --line: #4d4d4d; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--fg); }
+  body { font: 14px/1.4 Arial, Helvetica, sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; text-align: left; }
+  #stage { position: relative; height: 100%; height: 100dvh; min-height: 680px; overflow: hidden; user-select: none; -webkit-user-select: none; }
+
+  #icon { position: absolute; left: 50%; top: 0; width: 130px; height: 130px; margin: -65px 0 0 -65px; pointer-events: none; }
+  #panel { position: absolute; left: 0; right: 0; top: 0; width: min(350px, 100% - 16px); height: 694px; margin: 0 auto; border: 0; border-radius: 10px; z-index: 2;
+           background: var(--bg); visibility: hidden; box-shadow: 0 0 0 1px transparent; }
+  .ready #panel { visibility: visible; } .bare #panel { clip-path: inset(46px 0 0); }   /* its header is unseen then: it mustn't cover the icon */
+  .moves #panel { transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .15s; }
+  /* the open panel's outline, apart from it so it can grow smoothly while the panel is laid out at its new height */
+  #edge { position: absolute; left: 0; right: 0; top: 0; width: min(350px, 100% - 16px); height: 694px; margin: 0 auto; border-radius: 10px; z-index: 2; pointer-events: none; }
+  .moves #edge { transition: transform .5s cubic-bezier(.2,.8,.2,1), box-shadow .35s, opacity .15s; }
+  /* its name, under it wherever there's room for both */
+  #name { position: absolute; left: 50%; top: 0; width: 130px; height: 20px; margin: -10px 0 0 -65px; line-height: 20px; font-size: 15px; font-weight: bold; text-align: center; pointer-events: none; opacity: 0; }
+  #name.on { opacity: 1; } .moves #name { transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .2s; }
+  .moves #icon { transition: transform .5s cubic-bezier(.2,.8,.2,1), opacity .2s; }
+  .open #edge { box-shadow: 0 0 0 1px var(--edge); }
+  .capturing :is(#panel, #edge) { opacity: 0; pointer-events: none; }
+
+  #threads { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+  /* the page as a Mac's desktop, a rounded screen with a menu bar and a Dock (html.mac) */
+  #menubar, #dock { display: none; }
+  .mac body { display: flow-root; }
+  .mac #stage { --in: 20px; margin: var(--in); height: calc(100dvh - 2 * var(--in)); border-radius: 16px; outline: 1px solid var(--edge); background: var(--bg); }
+  @media (prefers-color-scheme: dark) { html.mac, .mac body { background: #0d0d0d; } }   /* behind the screen */
+  .mac #menubar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: 30px; padding: 0 16px 0 18px; display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+    background: var(--bar); font: 500 13px/16px -apple-system, BlinkMacSystemFont, Arial, sans-serif; white-space: nowrap; }
+  #menubar div { display: flex; align-items: center; gap: 20px; } #menubar div + div { gap: 14px; } #menubar b { font-weight: 700; } #menubar :is(img, svg) { display: block; }
+  #menubar .me { padding: 5px 8px; border-radius: 5px; transition: background .3s; } #menubar :is(.me, .me *) { color: var(--fg); }
+  #menubar .me { pointer-events: auto; } #menubar .me:focus-visible { outline: 2px solid #6f7bff; }
+  #menubar .me:hover, #stage:is(.grab, .incoming, .open) .me { background: var(--lit); }   /* lit, as an open menu bar app's is */
+  /* the Dock: Finder and the app. Pointed at, an icon swells from its foot, pushes the Dock wider and says its name; the app's is the download */
+  .mac #dock { position: absolute; left: 50%; bottom: 12px; z-index: 3; height: 80px; padding: 0 8px; border-radius: 24px; display: flex; align-items: flex-end; transform: translateX(-50%);
+    background: var(--tray); box-shadow: 0 0 0 1px var(--edge); }
+  .mac #dock:is(:hover, :focus-within) { z-index: 11; }
+  #dock > * { position: relative; display: block; height: 80px; padding: 0 4px; color: inherit; outline: none; }
+  #dock .ic { --s: 62px; position: relative; display: block; width: var(--s); height: 100%; transition: width .4s cubic-bezier(.22, 1, .36, 1); }
+  #dock .lift { position: absolute; left: 0; bottom: 9px; width: 100%; aspect-ratio: 1; } #dock img { display: block; width: 100%; height: 100%; }
+  #dock > :is(:hover, :focus-visible) .ic { --s: 112px; transition: width .32s cubic-bezier(.3, 1.35, .5, 1); }
+  #dock > :has(+ :hover) .ic, #dock > :hover + * .ic { --s: 76px; }
+  #dock .tip { position: absolute; left: 50%; bottom: calc(100% + 17px); padding: 6px 13px; border-radius: 14px; transform: translateX(-50%); visibility: hidden; white-space: nowrap; pointer-events: none;
+    background: var(--tip); box-shadow: 0 0 0 1px var(--tipedge), 0 4px 14px #0000004d; color: var(--fg); font: 14px/17px -apple-system, BlinkMacSystemFont, Arial, sans-serif; }
+  #dock .tip svg { position: absolute; left: calc(50% - 10px); top: 100%; width: 20px; height: 9px; fill: var(--tip); overflow: visible; } #dock .tip path + path { fill: none; stroke: var(--tipedge); }
+  #dock > :is(:hover, :focus-visible) .tip { visibility: visible; }
+  #dock .got img { animation: hop .62s cubic-bezier(.3, 0, .7, 1) 3; } @keyframes hop { 50% { transform: translateY(-26px); } }   /* as an app does while it opens */
+  @media (prefers-reduced-motion: reduce) { #dock .ic { transition: none !important; } #dock .got img { animation: none; } }
+  #dock #dl img { position: absolute; left: -12.14%; top: -12.14%; width: 124.27%; height: 124.27%; max-width: none; }   /* its picture has a clear margin: drawn larger, so it's as big as Finder */
+  #dock .face { width: 100%; height: 100%; margin: 0; } #dock .lift:has(.face) > img { display: none; }   /* the blinking face is the Dock's Finder (the script moves it) */
+  .mac :is(#icon, #name) { display: none; }   /* the Dock has the icon, the menu bar the name */
+  .mac footer .r { display: none; } .mac footer { pointer-events: none; } .mac footer > * { pointer-events: auto; }   /* the Dock has the download, and lies under this strip */
+  :root { --bar: #0000000d; --lit: #0000001f; --tray: #00000012; --tip: #f4f4f2; --tipedge: #d4d4d2; } #menubar img { filter: invert(1); }
+  @media (prefers-color-scheme: dark) { :root { --bar: #ffffff1a; --lit: #ffffff33; --tray: #ffffff24; --tip: #3a3a38; --tipedge: #565654; } #menubar img { filter: none; } }
+  /* what the box says about the thing pointed at, over what it says by itself. Only :hover shows it */
+  #tips { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
+  #tips p { visibility: hidden; opacity: 0; transition: opacity .8s .45s cubic-bezier(.22, 1, .36, 1), visibility 1.25s; } #tips p > * { color: transparent; transition: color .8s cubic-bezier(.22, 1, .36, 1); }   /* the words go; a beat later their backing does, and the box's own words come in */
+  #tips :is(b, span) { position: absolute; left: 2px; right: 2px; transform: translateY(-50%); background: var(--bg); text-align: center; font-weight: normal; }
+  .open #tips { display: none; }
+  #tips b { top: 25%; font-size: 18px; line-height: 26px; } #tips span { top: 75%; font-size: 12px; line-height: 20px; }
+  @media (hover: hover) {
+    .ready.bare:not(.capturing, .grab):has(#o-image:hover:not(.in)) .t-image, .ready.bare:not(.capturing, .grab):has(#o-file:hover:not(.in)) .t-file,
+    .ready.bare:not(.capturing, .grab):has(#o-shot:hover:not(.in)) .t-shot, .ready.bare:not(.capturing, .grab):has(#o-rec:hover:not(.in)) .t-rec { visibility: visible; opacity: 1; }
+    .ready:has(.obj:hover) #tips :is(p, p > *) { transition: none; } .ready:has(.obj:hover) #tips p > * { color: var(--meta); }   /* at once on the way in, a fade on the way out */
+  }
+  .open #threads { z-index: 1; }
+  .bare footer { z-index: 3; }   /* the panel's unseen lower half is under it */
+  /* the drop box's own line: 1px, dashed, --border in app/index.html */
+  #threads path { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 2; }
+  #threads g { transition: opacity .2s; }
+
+  /* ---------- the four things: two files, two captures ---------- */
+  .obj { position: absolute; left: 0; top: 0; z-index: var(--z, 4); display: block; cursor: grab; touch-action: none; will-change: transform;
+         transition: opacity .18s; visibility: hidden; }
+  .ready .obj { visibility: visible; }
+  .obj:focus-visible { outline: 2px solid #6f7bff; outline-offset: 6px; border-radius: 3px; }
+  .open :is(#panel, #edge) { z-index: 8; }   /* over a file that was left where it opens */
+  .obj.front { z-index: calc(var(--z, 4) + 5); }   /* let go of over the open panel: in front of it */
+  .obj.held { cursor: grabbing; z-index: 14; }
+  .obj.in { opacity: 0; pointer-events: none; }
+  .ready .obj.in { visibility: hidden; transition: opacity .18s, visibility 0s .18s; }
+  .ready .obj.homing { opacity: 0; pointer-events: none; transition: none; }   /* on its way back: name and all wait for the picture to land */
+  .obj.in:is(.file, #o-rec) :is(.pic, .scr) { visibility: hidden; }   /* its picture is the one flying (#fly) */
+  .fly { position: absolute; left: 0; top: 0; z-index: 15; object-fit: cover; pointer-events: none; will-change: transform, width, height; }
+  .incoming .obj:not(.in) { opacity: .3; }
+  .obj img, .obj svg, .obj > span { display: block; pointer-events: none; }
+  .file { width: calc(144px * var(--k, 1)); font: 12px/1.3 -apple-system, BlinkMacSystemFont, Arial, sans-serif; text-align: center; }
+  .file .pic { position: relative; width: calc(138px * var(--k, 1)); height: calc(92px * var(--k, 1)); margin: 0 auto 7px; border-radius: 3px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--edge); }
+  .file .pic img { width: 100%; height: 100%; object-fit: cover; }
+  .file .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file .pic svg { position: absolute; left: calc(50% - 13px); top: calc(50% - 13px); width: 26px; height: 26px; color: #fff; }
+
+  /* the two captures, as the app takes them: --cw is the picture's width */
+  .act { --cw: calc(min(212px, 20vw) * var(--big, 1)); width: var(--cw); }
+  .act .scr { position: relative; height: calc(var(--cw) * .72); border-radius: 4px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--edge); }
+  .act .scr > img { width: 100%; height: 100%; object-fit: cover; }
+  /* a screenshot: the crosshair draws a region round the window, holds, and starts again */
+  .act .sel { position: absolute; left: 17.92%; top: 20.94%; width: 46.04%; height: 48.43%; box-shadow: 0 0 0 1px #ffffffd9, 0 0 0 400px #00000080; animation: draw 6s infinite; }
+  .act .sel img { position: absolute; right: -16px; bottom: -16px; width: 32px; height: 32px; }
+  @keyframes draw {
+    0%, 8% { width: 0; height: 0; opacity: 0; }
+    12% { width: 0; height: 0; opacity: 1; animation-timing-function: cubic-bezier(.45, 0, .3, 1); }
+    42%, 88% { width: 46.04%; height: 48.43%; opacity: 1; }
+    96%, 100% { width: 46.04%; height: 48.43%; opacity: 0; }
+  }
+  /* a recording: the area playing, and the app's Stop bar under it (app/recbar.html) */
+  .act .rbar { display: flex; justify-content: center; gap: 6px; margin-top: 8px; font: 13px/28px Arial, sans-serif; }
+  .act .rbar > span { height: 28px; border-radius: 4px; }
+  .act .time { display: flex; align-items: center; gap: 8px; padding: 0 11px; background: #000; color: #a6a6a6; font-variant-numeric: tabular-nums; }
+  .act .dot { width: 7px; height: 7px; background: #e0645d; }
+  .act .stop { padding: 0 13px; background: #e6e6e6; color: #000; font-weight: bold; }
+  @media (prefers-color-scheme: dark) { .act .time { box-shadow: 0 0 0 1px var(--edge); } }
+  @media (prefers-reduced-motion: reduce) { .act .sel { animation: none; } }
+
+  /* ---------- the foot ---------- */
+  footer { position: absolute; left: 24px; right: 24px; bottom: 24px; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+  h1 { font-size: 15px; line-height: 1.4; }
+  footer :is(h1, p) { user-select: text; -webkit-user-select: text; cursor: text; } footer p a { cursor: pointer; }   /* the words can be copied, the rest of the desktop can't be selected */
+  footer p { color: var(--meta); max-width: min(250px, 50vw - 211px); }
+  footer p a { color: inherit; text-decoration: underline; text-underline-offset: 2px; } footer p a:hover { color: var(--fg); }
+  footer .r { display: flex; align-items: center; gap: 20px; }
+  /* the download: the app icon's folder, in its own silver. Pointed at, it leans open and turns to the pointer, and a sheet comes up with what
+     to do next; clicked (.got), the sheet drops in and it shuts, until it's pointed at again. The springs are below (the folder); the versions it was picked
+     from are in design/folder/ in the archive */
+  .get { --h: 50px; --pad: 26px; position: relative; display: block; width: 248px; height: calc(var(--h) + var(--pad)); color: #0a0a0a; font-size: 15px; line-height: 22px; text-decoration: none; white-space: nowrap;
+         perspective: 600px; perspective-origin: 50% -70px; pointer-events: none; }
+  .get::before { content: ''; position: absolute; inset: calc(var(--pad) - 6px) 0 0; pointer-events: auto; }   /* what can be pointed at: the shut folder, however far it has opened */
+  .get .turn { position: relative; display: block; height: 100%; transform-style: preserve-3d; }
+  .get .turn > *, .get .back > * { position: absolute; display: block; }
+  .get .back { inset: 0; }
+  .get .tab { left: 0; bottom: calc(var(--h) + 5px); width: 95px; height: 9px; color: #a9a9a9; fill: currentColor; }
+  .get .in { left: 0; right: 0; bottom: 0; height: calc(var(--h) + 6px); border-radius: 0 4px 4px; background: #a9a9a9 linear-gradient(#a9a9a9, #6e6e6e); }
+  .get .well { inset: 0; clip-path: inset(-170px -90px 1px); }   /* the sheet goes down into the folder, never out of its foot */
+  .get .next { left: 12px; right: 12px; top: 0; height: 150px; padding: 5px 10px; border-radius: 3px; background: #f2f2f2; box-shadow: 0 0 0 1px #0000001f, 0 1px 6px #0003; font-size: 12px; line-height: 19px; }
+  .get .well > * { position: absolute; display: block; }
+  .get .next > span { display: flex; } .get .next > .hd { justify-content: space-between; line-height: 16px; padding-bottom: 6px; }
+  .get .hd b + span, .get .next i { color: #6b6b6b; font-style: normal; } .get .next i { width: 16px; }
+  .get .next .keys { width: 11px; height: 9px; margin: 0 1px 0 5px; align-self: center; filter: none; }
+  .get .dark { left: 0; right: 0; bottom: 0; height: calc(var(--h) + 6px); background: linear-gradient(#0000, #0008 75%); opacity: 0; }
+  .get .front { left: 0; right: 0; top: var(--pad); height: var(--h); transform-origin: 50% 100%; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 4px; background: #c5c5c5 linear-gradient(#d6d6d6, #b3b3b3);
+                box-shadow: inset 0 1px #f7f7f7, 0 -1px 3px #0003; font-weight: bold; text-shadow: 0 1px #fff9; }
+  .get .front::before { content: ''; position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(#fff, #fff0 80%); box-shadow: inset 0 2px #fff; opacity: var(--lit, 0); }   /* the light it catches, leaning back */
+  .get .front > * { position: relative; }
+  .get .say { flex: 1; }
+  .get .keys { width: 15px; height: 12.4px; margin: 0 3px 0 6px; fill: currentColor; filter: drop-shadow(0 1px #fff9); }
+  .get .dn { width: 16px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px #fff9); transition: opacity .2s; }
+  .get:focus-visible { outline: 0 !important; } .get:focus-visible .front { outline: 2px solid #6f7bff; outline-offset: 2px; }
+  /* the face: together/dock/ in the archive, take 2, its sizes as fractions of the icon. It squeezes from its foot */
+  .face { position: relative; display: block; flex: none; width: 50px; height: 50px; margin: 0 0 8px -2px; transform-origin: 50% 100%; }
+  .face > * { position: absolute; display: block; }
+  .face img { inset: 0; width: 100%; height: 100%; }
+  .face i { width: 3.74%; height: 9.94%; margin: -4.97% 0 0 -1.87%; border-radius: 99px; background: #141414; }
+  .face svg { width: 18.1%; height: 20.9%; margin: -10.45% 0 0 -9.05%; color: #141414; fill: currentColor; display: none; }
+  /* smaller, and without the arrow, where the full one would reach the open panel, and on a phone */
+  @media (max-width: 1080px) { .get { --h: 44px; width: auto; min-width: 178px; font-size: 15px; } .get .tab { width: 74px; } .get .turn { padding-top: var(--pad); } .get .front { position: relative; top: 0; justify-content: center; } .get .dn { display: none; } .get .say { flex: none; } }
+  @media (max-width: 827px) { .get { --pad: 12px; } }
+  .face .e1 { left: 27.7%; top: 35.57%; } .face .e2 { left: 68.43%; top: 35.64%; }
+  .ready footer { transition: z-index 0s .5s; }   /* and stays over them until it's back down */
+  #stage footer:has(.get:is(:hover, :focus-visible)) { z-index: 10; transition: none; }   /* the sheet comes up over the files and the panel */
+  footer :focus-visible { outline: 2px solid #6f7bff; outline-offset: 2px; }
+
+  /* ---------- capturing this page, as macOS does the screen ---------- */
+  #cap { position: fixed; inset: 0; z-index: 20; cursor: url(ui/cursor-crosshair.png) 16 16, crosshair; touch-action: none; }
+  #cap.window { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='26'%3E%3Cpath d='M11 3h10l2 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5z' stroke='%23fff' stroke-width='1.6'/%3E%3Ccircle cx='16' cy='14.5' r='5' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E") 16 13, pointer; }
+  #cap i { position: absolute; display: none; }
+  #cap.region i { background: #8080804d; box-shadow: 0 0 0 1px #ffffffb3, 0 0 0 2px #0000004d; }
+  #cap.window i { background: #4a86ff66; }
+  .over { position: fixed; border: 0; background: transparent; z-index: 20; }
+  #area { position: fixed; z-index: 19; border-radius: 4px; border: 1px solid #ffffffe6; box-shadow: 0 0 0 9999px #0000004d, 0 0 0 1px #0006; pointer-events: none; }
+
+  @media (max-width: 827px) {
+    #stage { min-height: 560px; } #stage.open { min-height: 640px; }   /* place() fits everything to what there is */
+    #threads { display: none; }
+    .act { --cw: calc(156px * var(--k, 1)); }
+    .tight.open :is(#icon, #name) { opacity: 0; }
+    .open .obj:not(.held) { opacity: 0; pointer-events: none; }
+    footer { left: 16px; right: 16px; bottom: 16px; gap: 16px; }
+    footer p { font-size: 12px; max-width: 190px; }
+  }
+  /* a phone's: a thinner margin, the words centred over a smaller Dock; on a short one, no words */
+  @media (max-width: 827px) {
+    .mac #stage, .mac #stage.open { --in: 8px; min-height: 520px; }
+    .mac #dock { height: 66px; border-radius: 21px; } .mac #dock > * { height: 66px; padding: 0 3px; } .mac #dock .ic { --s: 50px; } .mac #dock .lift { bottom: 8px; }
+    .mac #dock > :is(:hover, :focus-visible) .ic { --s: 80px; } .mac #dock > :has(+ :hover) .ic, .mac #dock > :hover + * .ic { --s: 58px; }
+    .mac footer { bottom: 96px; justify-content: center; text-align: center; } .mac footer h1 { display: none; } .mac footer p { max-width: 280px; }
+  }
+  @media (max-width: 827px) and (max-height: 659px) { .mac footer { display: none; } }
+  @media (max-width: 359px) { #stage.open { min-height: 604px; } footer { align-items: center; } footer p { display: none; } }
+  /* ---------- a phone's own page: it can't run the app, so it sends it to the Mac. Always dark. The empty box is glass over a picture that
+     fades in, drifts and fades out, then the next (the script by #phone). The rest of the page is there but unseen, for when the window widens ---------- */
+  #phone { display: none; }
+  @media (max-width: 827px), (max-height: 500px) and (pointer: coarse) {
+    :root { color-scheme: dark; --bg: #000; --fg: #fff; --meta: #a6a6a6; --edge: #ffffff2b; --line: #4d4d4d; --bar: #0006; --lit: #ffffff33; --tray: #ffffff24; }
+    html.mac, .mac body { background: #0d0d0d; } #menubar img { filter: none; } .mac #menubar { -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); }
+    .mac #stage, .mac #stage.open { --in: 18px; min-height: 512px; --sq: min(100vw - 92px, max(100dvh - 36px, 512px) - 306px, 420px); }   /* the box: square, as big as there's room for */
+    .mac #stage > :not(#phone, #menubar, #dock) { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; } .mac #stage .obj * { visibility: hidden !important; }
+    .mac #dock { bottom: 14px; } .mac #dock .tip { display: none; } .mac #dock > *, .mac #dock > :is(:hover, :focus-visible) .ic, .mac #dock > :has(+ :hover) .ic, .mac #dock > :hover + * .ic { --s: 50px; }
+    .mac #phone { position: absolute; inset: 0; z-index: 2; padding: 58px 28px 104px; display: flex; flex-direction: column; gap: 32px; }
+    #plate { position: absolute; left: 0; right: 0; top: 0; height: 470px; overflow: hidden; pointer-events: none; } #plate, #bend { -webkit-mask: linear-gradient(#000 55%, #0000); mask: linear-gradient(#000 55%, #0000); }
+    #phone .slide { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; will-change: transform, opacity; }
+    #glass { position: relative; flex: none; align-self: center; width: var(--sq); height: var(--sq); border: 1px dashed #fffc; border-radius: 4px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; color: #fff;
+      background: #ffffff0d; -webkit-backdrop-filter: blur(9px) brightness(.6); backdrop-filter: blur(9px) brightness(.6); }
+    /* the bend at the glass's edge: the same picture again, larger, seen only along the sides */
+    #rim { position: absolute; inset: 0; --m: #000, #0000 26px calc(100% - 26px), #000; -webkit-mask: linear-gradient(90deg, var(--m)), linear-gradient(var(--m)); mask: linear-gradient(90deg, var(--m)), linear-gradient(var(--m)); }
+    #bend { position: absolute; transform: scale(1.22); overflow: hidden; } #bend .slide { filter: blur(9px) brightness(.62); }
+    #glass::after { content: ''; position: absolute; inset: 0; border-radius: 3px; box-shadow: inset 0 0 14px #ffffff1f, inset 0 1px #ffffff1f; }
+    #glass p { position: absolute; left: 10px; right: 10px; top: 25%; transform: translateY(-50%); text-align: center; font-size: 18px; line-height: 24px; } #glass p ~ p { top: 75%; font-size: 13px; line-height: 18px; text-wrap: balance; }
+    /* its tools: touched (or pointed at), one lights up and the words are about it, as in the app */
+    #tools { position: relative; display: flex; justify-content: space-between; width: min(260px, 100% - 12px); }
+    #tools button { flex: 0 1 44px; height: 44px; border-radius: 4px; display: grid; place-items: center; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; } #tools .on { background: #ffffff33; } #tools :focus-visible { outline: 2px solid #6f7bff; }
+    #glass svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; } #glass svg .f { fill: currentColor; stroke: none; }
+    /* where it can be drawn (WebGL): the picture and the glass over it are #lens's, and #glass is only its words and dashes */
+    #lens { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .gl #lens { display: block; } .gl :is(#plate, #rim) { visibility: hidden; } .gl #glass { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; } .gl #glass::after { display: none; }
+    .gl #glass { text-shadow: 0 0 10px #0006, 0 1px 2px #0005; }
+    #ways { position: relative; align-self: center; width: min(100%, 420px); display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #ways > * { height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #4a4a4a; border-radius: 4px; color: #fff; font-size: 14px; font-weight: bold; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+    #ways > :active { background: #ffffff26; } #ways > :focus-visible { outline: 2px solid #6f7bff; outline-offset: 2px; }
+    #ways #send { grid-column: 1 / -1; height: 52px; border: 0; color: #0a0a0a; font-size: 16px;   /* the panel's download button's silver */
+      background: linear-gradient(100deg, #fff0 22%, #ffffff61 42%, #ffffff24 54%, #fff0 74%), linear-gradient(#d6d6d6, #b3b3b3);
+      box-shadow: inset 0 1px #f7f7f7, inset 0 -1px #8f8f8f, inset 1px 0 #ffffff4d, inset -1px 0 #ffffff4d, 0 0 0 1px #0000001f, 0 2px 4px #0000004d; text-shadow: 0 1px #fff9; }
+    #ways #send:active { background: linear-gradient(#a8a8a8, #c2c2c2); box-shadow: inset 0 1px 3px #0000008c, inset 0 -1px #e6e6e6, 0 0 0 1px #0000001f; }
+  }
+  /* on its side: the box, and the buttons beside it */
+  @media (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
+    .mac #stage, .mac #stage.open { min-height: 280px; --sq: calc(max(100dvh - 36px, 280px) - 62px); }
+    .mac #phone { flex-direction: row; padding: 46px 24px 16px; gap: 24px; } #ways { flex: 1; align-self: stretch; align-content: start; } .mac #dock { left: calc(50% + var(--sq) / 2 + 12px); bottom: 12px; }
+  }
+</style>
+<script src="theme.js?v=2"></script>
+<script>siteTheme.set('system');   // no switch here: this page follows the Mac, and any saved Light / Dark choice is cleared</script>
+</head>
+<body>
+<main id="stage">
+  <div id="menubar"><div aria-hidden="true"><svg width="13" height="16" viewBox="0 0 384 512" fill="currentColor"><path d="M318.7 268.7c-.2-36.7 16.4-64.400 50-84.800-18.800-26.900-47.200-41.700-84.700-44.600-35.500-2.800-74.300 20.700-88.500 20.700-15 0-49.400-19.700-76.400-19.700C63.300 141.200 4 184.800 4 273.500q0 39.300 14.400 81.200c12.800 36.700 59 126.700 107.200 125.200 25.200-.6 43-17.900 75.800-17.900 31.800 0 48.300 17.900 76.400 17.900 48.600-.7 90.400-82.500 102.600-119.300-65.200-30.700-61.700-90-61.700-91.900zm-56.600-164.200c27.300-32.400 24.800-61.900 24-72.500-24.100 1.400-52 16.400-67.900 34.900-17.500 19.800-27.800 44.300-25.600 71.900 26.100 2 49.900-11.400 69.500-34.300z"/></svg><b>arenaOS</b></div><div><a class="me" href="https://www.are.na/omar-mhmmd/arenaos" target="_blank" rel="noopener" aria-label="arenaOS on Are.na" draggable="false"><svg width="22" height="13" viewBox="0 0 150.4 89" fill="currentColor"><path d="M148.93 62.356l-20.847-16.384c-1.276-1-1.276-2.642 0-3.645l20.848-16.38c1.28-1.002 1.815-2.695 1.19-3.76-.626-1.062-2.374-1.44-3.88-.84l-24.79 9.874c-1.507.606-2.927-.22-3.153-1.83L114.57 2.926C114.34 1.317 113.13 0 111.877 0c-1.247 0-2.456 1.317-2.68 2.925l-3.73 26.467c-.228 1.61-1.646 2.434-3.155 1.83l-24.38-9.71c-1.512-.602-3.975-.602-5.483 0l-24.384 9.71c-1.508.604-2.928-.22-3.154-1.83L41.186 2.925C40.956 1.317 39.748 0 38.5 0c-1.252 0-2.463 1.317-2.688 2.925l-3.73 26.467c-.226 1.61-1.645 2.434-3.153 1.83L4.14 21.35c-1.507-.603-3.252-.223-3.878.838-.625 1.066-.092 2.76 1.184 3.76l20.85 16.38c1.277 1.003 1.277 2.645 0 3.646L1.446 62.356C.166 63.358-.364 65.152.26 66.34c.627 1.19 2.372 1.668 3.877 1.064l24.567-9.866c1.51-.603 2.914.218 3.125 1.828l3.544 26.696c.214 1.607 1.618 2.923 3.12 2.923 1.5 0 2.905-1.315 3.12-2.923l3.55-26.696c.21-1.61 1.62-2.43 3.122-1.828l24.164 9.698c1.506.606 3.97.606 5.477 0l24.16-9.698c1.504-.603 2.91.218 3.125 1.828l3.55 26.696c.212 1.607 1.617 2.923 3.115 2.923 1.502 0 2.907-1.315 3.12-2.923l3.55-26.696c.216-1.61 1.62-2.43 3.124-1.828l24.57 9.866c1.5.604 3.25.125 3.876-1.063.627-1.186.094-2.98-1.185-3.982zM95.89 46.18L77.53 60.315c-1.285.99-3.393.99-4.674 0L54.49 46.18c-1.284-.99-1.294-2.62-.02-3.625l18.4-14.493c1.274-1.005 3.363-1.005 4.638 0l18.4 14.493c1.277 1.004 1.267 2.634-.02 3.626z"/></svg></a><img src="scene/sf-battery-100percent.png" width="26" height="13" alt=""><img src="scene/sf-wifi.png" width="18" height="14" alt=""></div></div>
+  <div id="dock"><span id="finder" aria-hidden="true"><span class="ic"><span class="lift"><span class="tip">Finder<svg viewBox="0 0 20 9"><path d="M0 -1V.5C6 .5 7 8.5 10 8.5S14 .5 20 .5V-1Z"/><path d="M0 .5C6 .5 7 8.5 10 8.5S14 .5 20 .5"/></svg></span><img src="ui/finder.png" alt="" draggable="false"></span></span></span><a id="dl" aria-label="Download arenaOS for Mac" draggable="false"><span class="ic"><span class="lift"><span class="tip">Download arenaOS<svg viewBox="0 0 20 9"><path d="M0 -1V.5C6 .5 7 8.5 10 8.5S14 .5 20 .5V-1Z"/><path d="M0 .5C6 .5 7 8.5 10 8.5S14 .5 20 .5"/></svg></span><img src="icon-grey.png?v=silver2" alt="" draggable="false"></span></span></a></div>
+  <div id="name" aria-hidden="true">arenaOS</div>
+  <img id="icon" src="icon-grey.png?v=silver2" alt="" draggable="false">
+
+  <button class="obj file" id="o-image" ><span class="pic"><img alt="" draggable="false"></span><span class="nm"></span></button>
+  <button class="obj file" id="o-file" ><span class="pic"><img alt="" draggable="false"><svg viewBox="0 0 22 22" fill="currentColor"><path d="M6 3.5v15l13-7.5z"/></svg></span><span class="nm"></span></button>
+  <button class="obj act" id="o-shot" aria-label="Add a screenshot to the drop box"><span class="scr"><img alt="" draggable="false"><span class="sel"><img src="scene/cursor-screenshot.png" alt="" draggable="false"></span></span></button>
+  <button class="obj act" id="o-rec" aria-label="Add a screen recording to the drop box"><span class="scr"><img alt="" draggable="false"></span><span class="rbar"><span class="time"><span class="dot"></span><span id="clock">0:00</span></span><span class="stop">Stop</span></span></button>
+
+  <svg id="threads" aria-hidden="true"></svg>
+  <iframe id="panel" src="app/index.html?v=07af58d1" title="The arenaOS panel, with sample channels"></iframe>
+  <div id="edge"></div>
+  <div id="tips" aria-hidden="true"></div>
+
+  <section id="phone" aria-label="Get arenaOS on your Mac">
+    <div id="plate" aria-hidden="true"><img class="slide" alt=""></div>
+    <canvas id="lens" aria-hidden="true"></canvas>
+    <div id="glass"><div id="rim" aria-hidden="true"><div id="bend"><img class="slide" alt=""></div></div>
+      <p aria-live="polite">Drag anything in</p>
+      <div id="tools"><button aria-label="Capture a region" data-say="Drag to screenshot part of the screen · ⌘⇧6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M11 4h2M11 20h2M4 11v2M20 11v2"/></svg></button><button aria-label="Record the screen" data-say="Drag the area, then press Stop · ⌘⇧7"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="f" cx="12" cy="12" r="3.4"/></svg></button><button aria-label="Capture a window" data-say="Click any window to screenshot it · ⌘⇧8"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.5 5h-5L8 7H5a1.5 1.5 0 0 0-1.5 1.5v8.5A1.5 1.5 0 0 0 5 18.5h14a1.5 1.5 0 0 0 1.5-1.5V8.5A1.5 1.5 0 0 0 19 7h-3z"/><circle cx="12" cy="12.5" r="3"/></svg></button><button aria-label="Choose files" data-say="Pick them here, or drag them in · ⌘⇧9"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button><button aria-label="Paste text" data-say="Add copied text as its own block · ⌘V"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="4.5" width="12" height="16" rx="1.5"/><path d="M9.5 4.5V3.5h5v1M9 11h6M9 14.5h4"/></svg></button></div>
+      <p>Files, screenshots, recordings</p></div>
+    <div id="ways"><button id="send">AirDrop to my Mac</button><a id="mail">Email myself</a><button id="copy">Copy link</button></div>
+  </section>
+
+  <footer>
+    <div><span class="face" id="face" aria-hidden="true"><img src="media/finder-blank.webp" alt="" draggable="false"><i class="e1"></i><i class="e2"></i><svg class="e1" viewBox="0 0 77 89"><path d="M38.5 0C37.25 0 36.04 1.32 35.81 2.92L32.08 29.39C31.86 31 30.44 31.83 28.93 31.22L4.14 21.35C2.63 20.75 0.89 21.13 0.26 22.19C-0.36 23.25 0.17 24.95 1.45 25.95L22.3 42.33C23.57 43.33 23.57 44.97 22.3 45.97L1.45 62.36C0.17 63.36 -0.36 65.15 0.26 66.34C0.89 67.53 2.63 68.01 4.14 67.4L28.7 57.54C30.21 56.93 31.62 57.76 31.83 59.37L35.37 86.06C35.59 87.67 36.99 88.98 38.49 88.98C40.01 88.98 41.41 87.67 41.63 86.06L45.17 59.37C45.38 57.76 46.79 56.93 48.3 57.54L72.86 67.4C74.37 68.01 76.11 67.53 76.74 66.34C77.36 65.15 76.83 63.36 75.55 62.36L54.7 45.97C53.43 44.97 53.43 43.33 54.7 42.33L75.55 25.95C76.83 24.95 77.36 23.25 76.74 22.19C76.11 21.13 74.37 20.75 72.86 21.35L48.07 31.22C46.56 31.83 45.14 31 44.92 29.39L41.19 2.92C40.96 1.32 39.75 0 38.5 0z"/></svg><svg class="e2" viewBox="0 0 77 89"><path d="M38.5 0C37.25 0 36.04 1.32 35.81 2.92L32.08 29.39C31.86 31 30.44 31.83 28.93 31.22L4.14 21.35C2.63 20.75 0.89 21.13 0.26 22.19C-0.36 23.25 0.17 24.95 1.45 25.95L22.3 42.33C23.57 43.33 23.57 44.97 22.3 45.97L1.45 62.36C0.17 63.36 -0.36 65.15 0.26 66.34C0.89 67.53 2.63 68.01 4.14 67.4L28.7 57.54C30.21 56.93 31.62 57.76 31.83 59.37L35.37 86.06C35.59 87.67 36.99 88.98 38.49 88.98C40.01 88.98 41.41 87.67 41.63 86.06L45.17 59.37C45.38 57.76 46.79 56.93 48.3 57.54L72.86 67.4C74.37 68.01 76.11 67.53 76.74 66.34C77.36 65.15 76.83 63.36 75.55 62.36L54.7 45.97C53.43 44.97 53.43 43.33 54.7 42.33L75.55 25.95C76.83 24.95 77.36 23.25 76.74 22.19C76.11 21.13 74.37 20.75 72.86 21.35L48.07 31.22C46.56 31.83 45.14 31 44.92 29.39L41.19 2.92C40.96 1.32 39.75 0 38.5 0z"/></svg></span><h1>arenaOS</h1><p>Drag, screenshot, or record anything on your Mac into Are.na. Unofficially built with <a href="https://www.are.na" target="_blank" rel="noopener">Are.na</a>. Designed by <a href="https://c-a-m-e-l.org" target="_blank" rel="noopener" draggable="false">CAMEL</a>.</p></div>
+    <div class="r"><a class="get" href="https://github.com/CamlCorp/arenaOS/releases/latest/download/arenaOS-arm64.dmg" draggable="false">
+      <span class="turn"><span class="back"><svg class="tab" viewBox="0 0 95 9" preserveAspectRatio="none" aria-hidden="true"><path d="M0 9V5Q0 0 5 0H82Q87 0 90 3L95 8V9Z"/></svg><span class="in"></span></span>
+      <span class="well" aria-hidden="true"><span class="next"><span class="hd"><b>arenaOS</b><span>v1.0.4</span></span><span><i>1</i>Open the download</span><span><i>2</i>Sign in with&nbsp;<b>Are.na</b></span><span><i>3</i>Start with<svg class="keys" viewBox="0 0 142 117"><path d="M71 0L142 71H107V117H36V71H0Z"/></svg>⌘6</span></span><span class="dark"></span></span>
+      <span class="front"><span class="say">Download for Mac</span><svg class="dn" viewBox="0 0 16 20" aria-hidden="true"><path d="M8 1.5v16M2.5 12 8 17.5 13.5 12"/></svg></span></span>
+    </a></div>
+  </footer>
+</main>
+<script>
+  // the phone's page: its pictures, and three ways to get this page's address to a Mac
+  (() => {
+    const $ = (id) => document.getElementById(id), phone = matchMedia('(max-width: 827px), (max-height: 500px) and (pointer: coarse)'), still = matchMedia('(prefers-reduced-motion: reduce)');
+    // macOS's wallpapers, large (media/phone/). Mostly the abstract ones: a photograph about one time in four, never two together, never first.
+    // Neither kind repeats until all of it has been shown, on this visit or the ones before it
+    const ART = 'big-sur-graphic-0 big-sur-graphic-1 chroma-blue-0 chroma-blue-1 chroma-red-0 chroma-red-1 grid-green-0 grid-green-1 grid-magenta-0 grid-magenta-1 hello-blue-0 hello-blue-1 hello-green-0 hello-green-1 hello-grey-0 hello-grey-1 hello-metallic-blue-0 hello-metallic-green-0 hello-metallic-orange-0 hello-metallic-pink-0 hello-metallic-purple-0 hello-metallic-silver-0 hello-metallic-yellow-0 hello-orange-0 hello-orange-1 hello-purple-0 hello-purple-1 hello-red-0 hello-red-1 hello-yellow-0 hello-yellow-1 imac-blue-0 imac-green-0 imac-orange-0 imac-pink-0 imac-purple-0 imac-silver-0 imac-yellow-0 iridescence-0 iridescence-1 light-stream-blue-0 light-stream-green-0 light-stream-pink-0 light-stream-red-0 mac-blue-0 mac-pink-0 mac-purple-0 mac-yellow-0 macos-2 macos-3 monterey-graphic-0 monterey-graphic-1 monterey-graphic-3 monterey-graphic-5 motion-blue-0 motion-blue-1 motion-green-0 motion-green-1 motion-purple-0 motion-purple-1 motion-yellow-0 motion-yellow-1 pro-black-0 radial-blue-0 radial-green-0 radial-purple-0 radial-sky-blue-0 radial-yellow-0 solar-gradients-10 solar-gradients-12 sonoma-0 sonoma-1 studio-color-0 ventura-graphic-0 ventura-graphic-1'.split(' ');
+    const PLACES = 'africa-and-the-middle-east africa-night alaskan-jellies atlantic-ocean-to-spain-and-france barracuda bumpheads california-dolphins california-kelp-forest california-wildflowers-2 caribbean cathedral-canyon china-3 china-4 coal-mine-canyon-arizona cownose-rays del-norte-redwoods dubai dubai-2 factory-butte goa-beaches goa-coast golden-gate-evening golden-gate-night golden-gate-sunset grand-canyon grand-canyon-2 grand-canyon-5 greenland greenland-3 hawaii-2 hawaii-5 himalayan-peaks himalayas-day hong-kong-4 humpback-whale iceland iceland-3 iceland-6 italy-to-asia jacks kelp lake-powell liwa london-3 los-angeles-4 los-angeles-5 monument-valley-utah monument-valley-utah-2 olympia-bar oregon-china-beach oregon-secret-beach palau-coral palau-jellies-2 palau-jellies-3 patagonia patagonia-3 red-sea-coral san-francisco-6 sea-stars seals sequoia-night sequoia-sunrise sonoma-clouds sonoma-horizon sonoma-river tahiti-waves tahiti-waves-2 tahoe-day tahoe-evening tahoe-morning tea-gardens-from-above through-himalayas west-africa-to-the-alps yosemite-2 yosemite-6'.split(' '), KEY = 'arenaOS.pictures';
+    let seen = []; try { seen = (JSON.parse(localStorage.getItem(KEY)) || []).filter((p) => ART.includes(p) || PLACES.includes(p)); } catch {}
+    let coming = null;
+    const pick = () => {
+      const kind = n && !PLACES.includes(seen.at(-1)) && Math.random() < 1 / 3 ? PLACES : ART, fresh = () => kind.filter((p) => !seen.includes(p));
+      if (!fresh().length) { const old = seen.filter((p) => kind.includes(p)).slice(0, -Math.ceil(kind.length / 3)); seen = seen.filter((p) => !old.includes(p)); }   // round again, the latest third kept back
+      const left = fresh(); return left[Math.floor(Math.random() * left.length)];
+    };
+    const shown = (p) => { seen = [...seen.filter((q) => q !== p), p]; try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch {} };
+    const slides = document.querySelectorAll('#phone .slide'), STAY = 8800;   // each: 1.5s in, about 6s there, 1.3s out
+    let n = 0, on = false, runs = [];
+    const file = (p) => `media/phone/${p}.webp`, load = async (src) => { const i = new Image(); i.src = src; await i.decode(); return src; };
+    async function next(me) {
+      const p = coming || pick(), src = await load(file(p)).catch(() => null); n++; coming = null; if (on !== me) return;
+      if (!src) { setTimeout(() => on === me && next(me), 1000); return; }
+      const d = n % 2 ? 1 : -1; shown(p); load(file(coming = pick())).catch(() => {});   // the one after, ready
+      for (const s of slides) s.src = src;
+      if (glass) { await slides[0].decode().catch(() => {}); if (on !== me) return; way = d; glass.picture(slides[0]); }
+      if (still.matches) { for (const s of slides) s.style.opacity = 1; return; }
+      const t = document.timeline.currentTime;
+      runs = [...slides].flatMap((s) => [s.animate({ opacity: [0, 1, 1, 0], offset: [0, .17, .85, 1], easing: 'ease-in-out' }, { duration: STAY, fill: 'both' }),
+        s.animate({ transform: [`scale(1.06) translateX(${-d}%)`, `scale(1.16) translateX(${d}%)`] }, { duration: STAY, fill: 'both' })]);
+      for (const a of runs) a.startTime = t;                                 // the glass's copy exactly with the picture
+      runs[0].onfinish = () => { if (on !== me) return; const old = runs; setTimeout(() => { if (on !== me) return; next(me).then(() => old.forEach((a) => a.cancel())); }, 250); };   // a moment of dark
+    }
+    function fit() {                                                          // the plate runs down behind the buttons, and the glass's copy lies exactly over it
+      const g = $('glass'), wide = innerWidth > innerHeight && innerHeight <= 500, h = wide ? $('phone').clientHeight : g.offsetTop + g.offsetHeight + 122, b = $('bend').style;
+      $('plate').style.height = h + 'px'; Object.assign(b, { left: -g.offsetLeft - 1 + 'px', top: -g.offsetTop - 1 + 'px', width: $('phone').clientWidth + 'px', height: h + 'px',
+        transformOrigin: `${g.offsetLeft + g.offsetWidth / 2}px ${g.offsetTop + g.offsetHeight / 2}px` }); glass?.fit();
+    }
+    // ---------- liquid glass ----------
+    // Draws the picture and, over it, the box as clear glass with rounded edges: it bends what's behind it (most at the rim),
+    // frosts and dims it, and catches a faint light that wanders and leans to the finger. Without WebGL 2 the plain blur above stays.
+    let glass = null, way = 1; const touch = { x: 0, y: 0, on: 0, to: 0 };
+    function lens() {
+      const cv = $('lens'), g = cv.getContext('webgl2', { alpha: false, antialias: false }); if (!g) return null;
+      const FRAG = `#version 300 es
+precision highp float; out vec4 o;
+uniform vec2 R, C, L; uniform float D, T, F; uniform sampler2D I; uniform vec3 M, P; uniform vec4 B, G, K;
+// the picture at a point (in page pixels), drifting; it runs F down, melting into black behind the buttons
+vec3 pic(vec2 p, float lod) { float f = 1. - smoothstep(F * .58, F, p.y); return textureLod(I, (p - vec2(R.x, F) * .5 - vec2(M.y, 0.)) / M.x / C + .5, lod).rgb * f * M.z; }
+vec3 soft(vec2 p, float r) { float l = max(0., log2(r * T * .8)); vec3 c = pic(p, l) * 1.5; for (int i = 0; i < 14; i++) { float a = float(i) * 2.39996; c += pic(p + r * 1.25 * sqrt((float(i) + .5) / 14.) * vec2(cos(a), sin(a)), l); } return c / 15.5; }
+float box(vec2 q, vec2 h, float r) { vec2 d = abs(q) - h + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, R.y * D - gl_FragCoord.y) / D; vec3 col = pic(p, max(0., log2(T / D)));
+  vec2 q = p - B.xy, h = B.zw; float s = box(q, h, G.x); 
+  float out1 = clamp(.5 + s * D, 0., 1.); col *= 1. - .10 * out1 * exp(-max(box(q - vec2(0., 5.), h, G.x), 0.) / 8.);        // its shadow
+  if (s > 1.) { o = vec4(col, 1.); return; }
+  float e = .75, lr = G.y, d = max(-box(q, h, lr), 0.); vec2 n = vec2(box(q + vec2(e, 0.), h, lr) - box(q - vec2(e, 0.), h, lr), box(q + vec2(0., e), h, lr) - box(q - vec2(0., e), h, lr)); n /= max(length(n), 1e-4);
+  float t = clamp(d / G.z, 0., 1.), u = 1. - t, m = 1. - sqrt(max(0., 1. - u * u)), push = G.w * m;                      // a rounded edge: flat inside, steep at the rim
+  vec2 a = p - n * push; float b = K.x;
+  vec3 c = vec3(soft(a + n * push * .03, b).r, soft(a, b).g, soft(a - n * push * .03, b).b);
+  float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, 1.06) * K.y * (1. - .32 * smoothstep(.45, .95, l)) + .02;                                                     // richer, and dimmed so words read
+  float f = dot(n, L), hit = pow(max(f, 0.), 3.) + .65 * pow(max(-f, 0.), 3.), line = exp(-pow((-s - 1.) / 1., 2.));
+  c *= 1. - .10 * u * u * u * (1. - hit);  c += u * u * (.05 + .22 * hit) * K.z;                                            // the rim's thickness, and light in it
+  c += line * (.10 + .85 * hit) * K.w;
+  c += P.z * vec3(.08) * exp(-dot(p - P.xy, p - P.xy) / 5200.) + P.z * line * .2 * exp(-dot(p - P.xy, p - P.xy) / 9000.);        // under a finger it glows
+  col = mix(col, c, clamp(.5 - s * D, 0., 1.));
+  o = vec4(col, 1.);
+}`;
+      const sh = (k, t) => { const x = g.createShader(k); g.shaderSource(x, t); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); return x; };
+      const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, FRAG)); g.linkProgram(pr); g.useProgram(pr); g.bindVertexArray(g.createVertexArray());
+      const U = Object.fromEntries(['R', 'C', 'L', 'D', 'T', 'F', 'I', 'M', 'P', 'B', 'G', 'K'].map((n) => [n, g.getUniformLocation(pr, n)]));
+      g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, k, g.MIRRORED_REPEAT);
+      let W = 0, H = 0, F = 1, D = 1, iw = 0, ih = 0, raf = 0, last = 0;
+      const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+      function draw(now = performance.now()) {
+        if (!iw || !W) return; const calm = still.matches, t = calm ? .5 : Math.min(1, (runs[0]?.currentTime ?? 0) / STAY), k = Math.max(W / iw, F / ih), s = 1.06 + .1 * t;
+        const step = Math.min(.1, (now - last) / 1000); last = now; touch.on += (touch.to - touch.on) * (1 - Math.exp(-step * 9));
+        let a = calm ? -2.1 : -2.1 + .55 * Math.sin(now / 3100); if (touch.on > .01) a += Math.atan2(Math.sin(Math.atan2(touch.y - H * .32, touch.x - W / 2) - a), Math.cos(Math.atan2(touch.y - H * .32, touch.x - W / 2) - a)) * touch.on * .8;
+        g.uniform2f(U.R, W, H); g.uniform1f(U.D, D); g.uniform1f(U.F, F); g.uniform2f(U.C, iw * k, ih * k); g.uniform1f(U.T, 1 / (k * s)); g.uniform2f(U.L, Math.cos(a), Math.sin(a));
+        g.uniform3f(U.M, s, way * (2 * t - 1) * .01 * W, calm ? 1 : Math.min(ease(t / .17), ease((1 - t) / .15))); g.uniform3f(U.P, touch.x, touch.y, touch.on); g.drawArrays(g.TRIANGLES, 0, 3);
+      }
+      let sharp = 2.5, slow = 0, then = 0;
+      const loop = (now) => { raf = requestAnimationFrame(loop); const d = now - then; then = now; slow = d > 24 && d < 200 ? slow + 1 : Math.max(0, slow - 1); if (slow > 40 && sharp > 1.25) { sharp -= .5; slow = 0; me.fit(); } draw(now); };   // too much for this phone: a little less sharp
+      const me = {
+        picture(img) { iw = img.naturalWidth; ih = img.naturalHeight; g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img); g.generateMipmap(g.TEXTURE_2D); draw(); },
+        fit() {
+          const o = $('phone').getBoundingClientRect(); W = o.width; H = o.height; F = $('plate').offsetHeight; D = Math.min(sharp, devicePixelRatio || 1); cv.width = Math.round(W * D); cv.height = Math.round(H * D); g.viewport(0, 0, cv.width, cv.height);
+          const b = $('glass').getBoundingClientRect(); g.uniform4f(U.B, b.x - o.x + b.width / 2, b.y - o.y + b.height / 2, b.width / 2, b.height / 2);
+          g.uniform4f(U.G, 4, 22, 28, 20);        // corner, the lens's own rounder one, how wide its edge is, how far that bends
+          g.uniform4f(U.K, 10, .6, .3, .05);    // frost, dimming, shine, a bright line (faint: the dashes are its line)
+          draw();
+        },
+        run(yes) { cancelAnimationFrame(raf); raf = 0; if (yes && !still.matches) raf = requestAnimationFrame(loop); },
+      };
+      cv.addEventListener('webglcontextlost', () => { me.run(false); glass = null; $('phone').classList.remove('gl'); }, { once: true });   // the plain blur takes over
+      return me;
+    }
+    const press = (e) => { const o = $('phone').getBoundingClientRect(); touch.x = e.clientX - o.x; touch.y = e.clientY - o.y; touch.to = e.type === 'pointerup' || e.type === 'pointercancel' || e.type === 'pointerleave' ? 0 : 1; };
+    for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) $('stage').addEventListener(k, (e) => phone.matches && press(e), { passive: true });
+    let tried = false;
+    const turn = () => { if (phone.matches && !tried) { tried = true; try { glass = lens(); } catch (e) { console.warn(e); } $('phone').classList.toggle('gl', !!glass); }
+      glass?.run(phone.matches); if (!phone.matches) { on = false; runs.forEach((a) => a.cancel()); runs = []; return; } fit(); if (!on) next(on = {}); };
+    phone.addEventListener('change', turn); new ResizeObserver(() => phone.matches && fit()).observe($('phone')); turn();
+
+    // the tools: touched, one says what it does; touched again, or anywhere else, the box's own words fade back
+    const [head, foot] = document.querySelectorAll('#glass > p'), OWN = [head.textContent, foot.textContent], tools = [...document.querySelectorAll('#tools button')];
+    let lit = null, fades = [];
+    const words = ([a, b]) => { head.textContent = a; foot.textContent = b; };
+    function light(b) {
+      if (b === lit) return; lit = b; for (const t of tools) t.classList.toggle('on', t === b); fades.forEach((f) => f.cancel()); fades = [];
+      if (b) return words([b.getAttribute('aria-label'), b.dataset.say]);
+      fades = [head, foot].map((p) => p.animate({ opacity: [1, 0] }, { duration: 350, easing: 'ease-in', fill: 'forwards' }));
+      fades[0].onfinish = () => { words(OWN); fades.forEach((f) => f.cancel()); fades = [head, foot].map((p) => p.animate({ opacity: [0, 1] }, { duration: 500, easing: 'ease-out' })); };
+    }
+    for (const b of tools) {
+      let was = null; b.addEventListener('pointerdown', () => { was = lit; });
+      b.addEventListener('click', (e) => light(was === b && e.pointerType !== 'mouse' ? null : b));
+      b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && light(b)); b.addEventListener('pointerleave', (e) => e.pointerType === 'mouse' && light(null));
+      b.addEventListener('focus', () => b.matches(':focus-visible') && light(b)); b.addEventListener('blur', () => lit === b && light(null));
+    }
+    $('stage').addEventListener('pointerdown', (e) => { if (lit && !e.target.closest('#tools')) light(null); });
+
+    const link = location.origin + location.pathname, SHARE = { title: 'arenaOS', url: link };   // what the share sheet sends
+    const say = (el, t) => { const was = el.dataset.t ??= el.textContent; el.textContent = t; clearTimeout(el.t); el.t = setTimeout(() => (el.textContent = was), 1800); };
+    async function copy() {
+      try { await navigator.clipboard.writeText(link); return true; } catch {}
+      const f = Object.assign(document.createElement('textarea'), { value: link, readOnly: true }); f.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px;user-select:text;-webkit-user-select:text'; document.body.append(f); f.select(); f.setSelectionRange(0, 9999);
+      const ok = document.execCommand('copy'); f.remove(); return ok;
+    }
+    // no page can open AirDrop itself: this opens the phone's share sheet, which has the Mac in it. Without one, the link is copied
+    async function send() {
+      const b = $('send'), mac = /Mac/.test(navigator.platform) && !navigator.maxTouchPoints, t = performance.now();   // on a Mac there's nothing to send: just the link
+      if (navigator.share && !mac) {
+        say(b, 'Opening\u2026');
+        try { await navigator.share(SHARE); say(b, b.dataset.t); return; } catch (e) { if (e.name === 'AbortError' && performance.now() - t > 400) { say(b, b.dataset.t); return; } }   // closed by hand; any sooner, it never opened
+      }
+      say(b, await copy() ? 'Link copied' : 'Couldn\u2019t share');
+    }
+    $('send').onclick = send; $('copy').onclick = async () => say($('copy'), await copy() ? 'Copied' : 'Couldn\u2019t copy');
+    $('mail').href = `mailto:?subject=${encodeURIComponent('arenaOS for Mac')}&body=${encodeURIComponent('Open this on your Mac to download arenaOS:\n' + link)}`;
+    $('dl').addEventListener('click', (e) => { if (phone.matches) { e.preventDefault(); e.stopImmediatePropagation(); send(); } });   // the Dock's app, too
+  })();
+</script>
+<script src="wallpapers.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id), stage = $('stage'), panel = $('panel'), icon = $('icon'), NAME = 28;   // NAME: from the icon's foot to the foot of the letters under it
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  // ---------- the pictures ----------
+  // two shuffled decks, art and places, remembered between visits: a wallpaper comes round again only when its whole deck has been shown.
+  // Nearly everything is art; one of the video, the screenshot and the recording, a different one each visit, is a place
+  const PLACE = ['file', 'shot', 'rec'][Math.floor(Math.random() * 3)], mix = (id) => (id === PLACE ? 'place' : 'art');
+  const family = (f) => f.split('-')[0], lately = [];    // Motion Blue, Motion Green: not two of a set together while the deck has others
+  function deal(kind) {
+    const all = kind === 'art' ? ART : PLACES, key = 'drop-deck-' + kind;
+    let deck = []; try { deck = JSON.parse(localStorage.getItem(key)) || []; } catch { /* no storage: a random one */ }
+    deck = deck.filter((f) => all.some((a) => a[1] === f));
+    if (!deck.length) {
+      deck = all.map((a) => [Math.random(), a[1]]).sort((a, b) => a[0] - b[0]).map((a) => a[1]);
+    }
+    const i = Math.max(0, deck.findIndex((f) => !lately.includes(family(f)))), hit = all.find((a) => a[1] === deck[i]);
+    deck.splice(i, 1); lately.push(family(hit[1])); if (lately.length > 5) lately.shift();
+    try { localStorage.setItem(key, JSON.stringify(deck)); } catch { /* as above */ }
+    return { name: hit[0], file: `media/mac/${hit[1]}.webp` };
+  }
+  const again = async (f, n = 3) => { for (let i = 0; ; i++) try { return await f(i); } catch (e) { if (i >= n) throw e; await new Promise((ok) => setTimeout(ok, 200 * (i + 1))); } };
+  const load = (src) => again(async (n) => { const i = new Image(); i.src = src + (n ? '?' + n : ''); await i.decode(); return i; });
+  const SHOT = { x: .1792, y: .2094, w: .4604, h: .4843 };   // what the screenshot is of: the picture in the window, without its bar or round corners (.sel's numbers)
+  const DW = 1060, DH = 764;                             // the made-up desktop, as media/desk-*.webp are drawn
+  function cover(c, i, x, y, bw, bh) { const k = Math.max(bw / i.naturalWidth, bh / i.naturalHeight), sw = bw / k, sh = bh / k; c.drawImage(i, (i.naturalWidth - sw) / 2, (i.naturalHeight - sh) / 2, sw, sh, x, y, bw, bh); }
+  // a desktop with a window open on it, one wallpaper in each
+  async function desktop() {
+    const [back, pic, win] = await Promise.all([load(deal(mix('shot')).file), load(deal('art').file), load('media/desk-window.webp')]);
+    const cv = Object.assign(document.createElement('canvas'), { width: DW, height: DH }), c = cv.getContext('2d');
+    cover(c, back, 0, 0, DW, DH);
+    c.save(); c.beginPath(); c.roundRect(184, 140, 500, 396, 18); c.clip(); cover(c, pic, 184, 156, 500, 380); c.restore();
+    c.drawImage(win, 0, 0, DW, DH);
+    return URL.createObjectURL(await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', .9)));
+  }
+  // a recording of a desktop whose wallpaper drifts, as the aerials do: one animated svg, so the panel can play it too
+  const data = async (f) => { const b = await again(async () => { const a = await fetch(f); if (!a.ok) throw a; return a.blob(); }); return new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }); };
+  async function recorded() {
+    const [back, bar] = await Promise.all([data(deal(mix('rec')).file), data('media/desk.webp')]), l = Math.random() < .5 ? -1 : 1;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="720" height="519" viewBox="0 0 720 519"><style>.b{transform-origin:50% 50%;transform:scale(1.04);animation:d 14s ease-in-out infinite alternate}`
+      + `@keyframes d{from{transform:translate(${l * 22}px,-6px) scale(1.08)}to{transform:translate(${l * -30}px,8px) scale(1.2)}}@media(prefers-reduced-motion:reduce){.b{animation:none}}</style>`
+      + `<image class="b" width="720" height="519" preserveAspectRatio="xMidYMid slice" href="${back}"/><image width="720" height="519" href="${bar}"/></svg>`;
+    return URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  }
+  // give a thing its picture, once a load; settles when it's on screen
+  const short = (f) => (f.length < 21 ? f : f.slice(0, 9).trim() + '…' + f.slice(-9).trim());   // in the middle, as Finder does
+  const fresh = (o) => again(async () => {
+    const img = o.el.querySelector('img');
+    if (o.el.matches('.file')) {
+      const p = deal(mix(o.id)), i = await load(p.file); img.src = i.src; o.name = p.name;
+      const f = p.name + (o.id === 'file' ? '.mov' : '.jpg'); o.el.querySelector('.nm').textContent = short(f); o.el.setAttribute('aria-label', `Add ${o.id === 'file' ? 'a file' : 'an image'} to the drop box, ${f}`);
+    } else img.src = await (o.id === 'shot' ? desktop() : recorded());
+    await img.decode();
+  }, 2).catch(() => {});                                 // nothing loads at all: the last one stays
+  // what the panel is given. Its page is in app/, so it needs the whole address; ar and nat are the picture's shape
+  const shown = (o) => { const i = o.el.querySelector('img'); return { preview: i.src, ar: i.naturalWidth / i.naturalHeight, nat: i.naturalWidth }; };
+  const THINGS = [
+    { id: 'image', tip: 'Drag in an image|From Finder, Preview or Photos',
+      item: (o) => ({ kind: 'image', ...shown(o), url: shown(o).preview, title: o.name }) },
+    { id: 'file', tip: 'Drag in a file|PDFs, video, audio, anything in Finder',
+      item: (o) => ({ kind: 'file', path: o.name + '.mov', name: o.name + '.mov', title: o.name, ...shown(o), badge: 'VIDEO' }) },
+    { id: 'shot', tip: 'Take a screenshot|Drag over a region, or pick a window',
+      item: () => { const u = cropped(); return { kind: 'image', dataURL: u, preview: u, ar: DW * SHOT.w / (DH * SHOT.h), nat: Math.round(DW * SHOT.w), name: 'Screenshot.png', title: 'Screenshot' }; } },
+    { id: 'rec', tip: 'Record the screen|Draw the area, press Stop, get a GIF',
+      item: (o) => ({ kind: 'image', ...shown(o), url: shown(o).preview, name: 'Screen Recording.gif', title: 'Screen recording', badge: 'GIF' }) },
+  ].map((o) => {
+    const g = document.createElementNS(NS, 'g'), line = document.createElementNS(NS, 'path');
+    line.setAttribute('class', 'line'); g.append(line); $('threads').append(g);
+    return Object.assign(o, { el: $('o-' + o.id), g, line, x: 0, y: 0, hx: 0, hy: 0, go: null });
+  });
+  const hint = (tip) => { const [name, ...more] = tip.split('|'); return `<b>${name}</b><span>${more.filter(Boolean).join(' · ')}</span>`; };
+  $('tips').innerHTML = THINGS.map((o) => `<p class="t-${o.id}">${hint(o.tip)}</p>`).join('');
+  const dealt = Promise.all(THINGS.map(fresh));
+  // where they are, new on every load: each has a shuffled list of places anywhere on the page (as fractions of it),
+  // and takes the first that's free. The list is kept, so resizing the window doesn't reshuffle them
+  const rnd = Math.random;
+  for (const o of THINGS) {
+    o.tries = Array.from({ length: 500 }, () => [rnd(), rnd()]);
+    o.aim = [rnd() - .5, rnd() - .5];                    // the spot in the box it points at
+    if (o.el.matches('.act')) o.el.style.setProperty('--big', (.78 + .4 * rnd()).toFixed(2));
+  }
+  const spots = THINGS.map((o) => [rnd(), o]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);   // who picks first
+  // the region the crosshair draws, cut out of the picture
+  function cropped() {
+    const img = document.querySelector('#o-shot .scr > img'), nw = img.naturalWidth, nh = img.naturalHeight;
+    const cv = Object.assign(document.createElement('canvas'), { width: Math.round(nw * SHOT.w), height: Math.round(nh * SHOT.h) });
+    cv.getContext('2d').drawImage(img, nw * SHOT.x, nh * SHOT.y, cv.width, cv.height, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/png');
+  }
+  setInterval(() => { const t = Math.floor(performance.now() / 1000) % 60; $('clock').textContent = '0:' + String(t).padStart(2, '0'); }, 500);
+
+  // ---------- the face over the words: a Mac's eyes, then Are.na's ----------
+  {
+    const face = $('face'), get = document.querySelector('.get'), eyes = face.querySelectorAll('i'), stars = face.querySelectorAll('svg');
+    const clamp = (x) => Math.min(1, Math.max(0, x)), glide = (x) => x * x * x * (x * (6 * x - 15) + 10), sine = (x) => (1 - Math.cos(Math.PI * x)) / 2;
+    const span = (t, a, b, f = glide) => f(clamp((t - a) / (b - a)));
+    // seconds: quicker, harder blinks, the last one (LAST) opening as stars (OPEN); a slow one (BACK to END) gives the eyes back
+    const FROM = 2.65, HARD = [[3.2, .2], [3.55, .18], [3.85, .16], [4.1, .15], [4.32, .14]], LAST = 4.55, OPEN = 4.95, HOLD = 5.6, BACK = 6.6, MID = 6.85, END = 7.1, LOOP = 7.3;
+    let t = FROM, then = 0, on = false, press = 0;
+    const blink = (at, d) => { const x = (t - at) / d; return x <= 0 || x >= 1 ? 0 : sine(1 - Math.abs(2 * x - 1)); };
+    const show = () => {
+      const mac = t < OPEN || t >= MID;
+      const shut = t >= MID ? 1 - span(t, MID, END, sine) : t >= LAST ? span(t, LAST, LAST + .1) : Math.max(...HARD.map((b) => blink(...b)));
+      // the face joins in later, on its own slower beat, then one firm squeeze until the stars open
+      const beat = t > 3.75 && t < LAST ? span(t, 3.75, LAST, sine) * .045 * (.5 - .5 * Math.cos(Math.PI * 2 * (t - 3.75) / .42)) : 0;
+      const q = beat + .05 * span(t, LAST - .05, LAST + .15) * (1 - span(t, OPEN, OPEN + .35)) + .04 * press;
+      face.style.transform = q > .0001 ? `scale(${1 + q * .3}, ${1 - q})` : '';
+      const o = span(t, OPEN, OPEN + .45), pop = 1 + .18 * Math.sin(Math.PI * o), tall = pop * Math.min(1, o * 1.6) * (1 - span(t, BACK, MID, sine));
+      for (const e of eyes) { e.style.display = mac ? '' : 'none'; e.style.transform = `scaleY(${1 - shut})`; }
+      for (const s of stars) { s.style.display = mac ? 'none' : 'block'; s.style.transform = `scale(${pop}, ${tall})`; }
+    };
+    const point = (v) => {
+      if (v === on) return; on = v;
+      if (calm.matches) { t = on ? HOLD : FROM; show(); return; }
+      if (on && (t < LAST || t >= MID)) t = LAST;        // one blink and they're stars
+      else if (on && t > BACK) t = OPEN;                 // it was closing them: open them again
+      else if (!on && t >= HOLD && t < BACK) t = BACK;   // left: straight back to the Mac's
+    };
+    const finder = $('finder'), check = () => point(face.matches(':hover') || finder.matches(':hover'));   // only itself: it carries on while the download is pointed at
+    for (const e of ['pointerenter', 'pointerleave']) for (const n of [face, finder]) n.addEventListener(e, check);
+    const tick = (now) => {
+      const dt = Math.min(.05, (now - then) / 1000); then = now;
+      if (!calm.matches) {
+        t += dt; if (on) t = Math.min(t, HOLD); else if (t >= LOOP) t = FROM;
+        press += ((get.matches(':active') ? 1 : 0) - press) * Math.min(1, dt * 18); show();
+      }
+      requestAnimationFrame(tick);
+    };
+    const still = () => { if (calm.matches) { t = on ? HOLD : FROM; press = 0; show(); } };
+    calm.addEventListener('change', still); still(); requestAnimationFrame(tick);
+    // clicked: it shuts, and stays shut until the pointer has left and come back
+    get.addEventListener('click', () => get.classList.add('got'));
+    for (const e of ['pointerenter', 'pointerleave', 'blur']) get.addEventListener(e, () => get.classList.remove('got'));
+
+    // ---------- the folder: the front leans open, the sheet comes up on its own spring, and it all turns to the pointer ----------
+    const q = (c) => get.querySelector(c), turn = q('.turn'), front = q('.front'), dark = q('.dark'), dn = q('.dn'), rand = (a, b) => a + Math.random() * (b - a);
+    const sheet = { el: q('.next'), p: 0, v: 0, dx: 0, tilt: 0 }, RISE = 80, LATE = .05;
+    const lid = { p: 0, v: 0 }, yaw = { p: 0, v: 0 }, STEP = 1 / 240;
+    let state = 'rest', since = 0, aim = 0, pad = 26, run = false, last = 0, left = 0;
+    const spring = (o, to, a, c) => { o.v += (a * (to - o.p) - c * o.v) * STEP; o.p += o.v * STEP; };
+    const targets = () => {
+      const open = state === 'over' ? 1 : state === 'down' || (state === 'got' && since < .12) ? 1.12 : 0;   // the front waits for the sheet to fall in
+      return [open, state === 'over' ? aim : 0, state === 'over' ? (since > LATE ? 1 : 0) : state === 'rest' ? 0 : -.05];
+    };
+    const move = () => {
+      since += STEP; const [open, to, out] = targets(), fall = out < 0;
+      spring(lid, open, open ? 190 : 285, open ? 24 : 31); if (lid.p < 0) { lid.p = 0; lid.v *= -.25; }   // shut is shut: it taps the back
+      spring(yaw, to, 120, 20); spring(sheet, out, fall ? 420 : 200, fall ? 38 : state === 'rest' ? 28 : 17);
+    };
+    const place = () => {
+      turn.style.transform = Math.abs(yaw.p) > .001 ? `rotateY(${13 * yaw.p}deg)` : '';
+      const p = Math.max(0, sheet.p), o = Math.min(1, lid.p);
+      sheet.el.style.transform = `translate(${sheet.dx * p}px, ${pad - 3 - RISE * p + Math.max(0, -sheet.p) * 100}px) rotate(${sheet.tilt * p}deg)`;
+      dark.style.opacity = o; front.style.transform = lid.p > .001 ? `rotateX(${-28 * lid.p}deg)` : ''; front.style.setProperty('--lit', o * .4); dn.style.transform = `translateY(${3 * o}px)`;
+    };
+    const frame = (now) => {
+      left += Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
+      if (calm.matches) { since = 9; [lid.p, , sheet.p] = targets(); yaw.p = lid.v = yaw.v = sheet.v = 0; }   // Reduce Motion: straight there, and it doesn't turn
+      else for (; left >= STEP; left -= STEP) move();
+      place();
+      const [open, to, out] = targets(), still = (o, t) => Math.abs(o.p - t) < .0005 && Math.abs(o.v) < .005;
+      if (calm.matches || (still(lid, open) && still(yaw, to) && since > .35 && still(sheet, out))) { run = false; return; }
+      requestAnimationFrame(frame);
+    };
+    const wake = () => { if (!run) { run = true; left = 0; last = performance.now(); requestAnimationFrame(frame); } };
+    const look = () => {
+      const now = get.classList.contains('got') ? 'got' : get.matches(':active') ? 'down' : get.matches(':hover, :focus-visible') ? 'over' : 'rest';
+      if (now === state) return;
+      if (now === 'over') { sheet.dx = rand(-4, 4); sheet.tilt = rand(.5, 2) * (sheet.tilt > 0 ? -1 : 1); }   // never the same way twice
+      state = now; since = 0; wake();
+    };
+    const size = () => { const h = front.offsetHeight; pad = get.offsetHeight - h; place(); };
+    addEventListener('resize', size); size();
+    get.addEventListener('pointermove', (e) => { const r = get.getBoundingClientRect(); aim = clampTo((e.clientX - r.x) / r.width * 2 - 1); wake(); });
+    function clampTo(x) { return Math.min(1, Math.max(-1, x)); }
+    for (const e of ['pointerenter', 'pointerleave', 'pointerdown', 'focus', 'blur']) get.addEventListener(e, () => requestAnimationFrame(look));
+    for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => requestAnimationFrame(look));
+    new MutationObserver(look).observe(get, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  let w, app, W = 0, H = 0, cx = 0, cy = 0, moving = false, held = null, capturing = false;
+  const bare = () => stage.classList.contains('bare');
+  const grab = (on) => { for (const e of [stage, w?.document.documentElement]) e?.classList.toggle('grab', on); };   // one of the things is being dragged
+
+  // ---------- where things go ----------
+  // the page is a desktop, with a menu bar (HEAD tall) and a Dock (from() is its top) to keep clear of
+  const dock = $('dock'), HEAD = 30;
+  stage.addEventListener('pointerdown', (e) => { if (!e.target.closest('footer p, footer h1')) getSelection().removeAllRanges(); });   // a press anywhere else lets go of selected words
+  const from = () => (dock.offsetHeight ? dock.offsetTop : H);
+  document.documentElement.classList.add('mac'); $('finder').querySelector('.lift').append($('face'));
+  {
+    const dl = $('dl'), ic = dl.firstElementChild; dl.href = document.querySelector('.get').href;
+    dl.addEventListener('click', () => { ic.classList.remove('got'); void ic.offsetWidth; ic.classList.add('got'); }); ic.addEventListener('animationend', () => ic.classList.remove('got'));
+  }
+  function boxRect() {                                   // the drop area when it's empty, the whole panel once it's open
+    const p = panel.getBoundingClientRect(); if (!bare()) return p;
+    const d = w.$('dropzone').getBoundingClientRect(); return new DOMRect(p.x + d.x, p.y + d.y, d.width, d.height);
+  }
+  let box = new DOMRect(), laid = '';
+  // a straight line from a thing at x, y: from just outside it to just outside the box
+  function arrow(o, x, y) {
+    const mid = o.mid || o.h / 2, mx = x + o.w / 2, my = y + mid, bw = box.width / 2, bh = Math.min(box.height, 330) / 2;
+    const ax = box.left + bw + o.aim[0] * bw, ay = cy + o.aim[1] * bh, dx = ax - mx, dy = ay - my;
+    const out = Math.min((o.w / 2 + 12) / (Math.abs(dx) || 1), ((dy < 0 ? mid : o.h - mid) + 12) / (Math.abs(dy) || 1));
+    const on = Math.min(((dx > 0 ? ax - box.left : box.right - ax) + 10) / (Math.abs(dx) || 1), ((dy > 0 ? ay - box.top : box.bottom - ay) + 10) / (Math.abs(dy) || 1));
+    if (out + on >= 1) return null;
+    const x0 = mx + dx * out, y0 = my + dy * out, x1 = ax - dx * on, y1 = ay - dy * on, lx = x1 - x0, ly = y1 - y0;
+    return Math.hypot(lx, ly) < 24 ? null : { x0, y0, x1, y1 };
+  }
+  const near = (a, b, m) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+  const crosses = (l, b) => l && [0, .15, .3, .45, .6, .75, .9, 1].some((t) => {
+    const x = l.x0 + (l.x1 - l.x0) * t, y = l.y0 + (l.y1 - l.y0) * t;
+    return x > b.x - 8 && x < b.x + b.w + 8 && y > b.y - 8 && y < b.y + b.h + 8;
+  });
+  // one that's been moved (o.at: how far across and down the page) stays there, but steps aside for the open panel
+  const stack = [...THINGS], clampTo = (v, m) => Math.max(8, Math.min(m - 8, v));
+  function keep(o) {
+    o.at = [(o.x - 8) / Math.max(1, W - o.w - 16), (o.y - 8 - HEAD) / Math.max(1, H - o.h - 16 - HEAD)];
+    [o.hx, o.hy] = kept(o); o.el.classList.toggle('front', !bare());
+  }
+  function kept(o, aside) {
+    let x = 8 + o.at[0] * (W - o.w - 16); const y = 8 + HEAD + o.at[1] * (H - o.h - 16 - HEAD);
+    if (aside && !bare() && near({ x, y, w: o.w, h: o.h }, { x: box.left, y: box.top, w: box.width, h: box.height }, 0)) {
+      const l = box.left - 14 - o.w, r = box.right + 14, ok = [l, r].filter((v) => v >= 8 && v + o.w <= W - 8);
+      if (ok.length) x = ok.sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0];
+    }
+    return [x, y];
+  }
+  let gridMax = 220, cy0 = 0;                            // the most the panel's pictures get; the box's middle
+  const openTop = (h) => (HEAD ? Math.max(HEAD + 12, Math.min((H - h) / 2, from() - 12 - h)) : Math.max(72, (H - h) / 2 + 24));
+  const named = (room, tall) => room >= tall + NAME + 16;
+  const iconSize = (room) => Math.max(.4, Math.min(1, (room - 28) / 108));   // over the open panel: as big as it was, or as there's room for (it's 108px of its 130)
+  function scatter(small) {
+    const foot = [...document.querySelector('footer').children].filter((n) => n.offsetWidth).map((n) => { const f = n.getBoundingClientRect(), b = stage.getBoundingClientRect(); return { x: f.x - b.x, y: f.y - b.y, w: f.width, h: f.height + 24 }; });
+    if (dock.offsetHeight) foot.push({ x: (W - dock.offsetWidth) / 2, y: from(), w: dock.offsetWidth, h: H - from() });
+    if (!HEAD) foot[1].w = W - foot[1].x;                           // and whatever sits in the corner after it
+    if (small) {                                         // a phone: above and below the box, wherever there's room
+      const act = (o) => o.el.matches('.act');           // the captures are too tall to go under it
+      [...spots.filter(act), ...spots.filter((o) => !act(o))].forEach((o, i) => {
+        const over = Math.max(0, ...[...o.el.querySelectorAll('*')].map((n) => ((n.offsetWidth || 0) - o.w) / 2));   // a small recording's Stop bar is wider than it
+        const [u, v] = o.tries[0], c = W / 2 - 12 - o.w - 2 * over, left = (i % 2 ? W / 2 + 4 : 8) + over, up = i < 2;
+        o.hx = left + u * Math.max(0, c);                // each row keeps its height; a shorter thing sits anywhere in it
+        o.hy = (up ? rows.top : rows.low) + v * ((up ? rows.tall : o.h) - o.h);
+      });
+      return;
+    }
+    // clear of the box and of the panel that opens in its place, so nothing has to move when it does
+    const by = cy0 - place.dh / 2, ph = REST + 10 + gridMax, pt = openTop(ph), my = Math.min(by, pt), pw = Math.max(place.dw, panel.offsetWidth);
+    const ic = HEAD ? { x: -999, y: -999, w: 0, h: 0 } : { x: W / 2 - 54, y: by / 2 - 54, w: 108, h: 108 };
+    if (!HEAD && named(by, ic.h)) { ic.y -= NAME / 2; ic.h += NAME + 5; }
+    const mid = { x: W / 2 - pw / 2, y: my, w: pw, h: Math.max(by + place.dh, pt + ph) - my }, L = Math.max(20, W / 2 - 800), R = Math.min(W - 20, W / 2 + 800);
+    // one way to place all four: who goes first and where each starts in its list depend on n
+    const moved = spots.filter((o) => o.at).map((o) => { const [x, y] = kept(o); return { o, x, y, w: o.w, h: o.h, line: arrow(o, x, y) }; });
+    const deal = (n) => {
+      const done = [...moved], order = spots.map((_, i) => spots[(i + n) % 4]).filter((o) => !o.at); if (n & 4) order.reverse();
+      let cost = 0;
+      for (const o of order) {
+        const fits = (x, y, gap, lines) => {
+          const me = { x, y, w: o.w, h: o.h };
+          if (near(me, mid, gap * 1.8) || near(me, ic, gap / 2) || foot.some((f) => near(me, f, gap / 2)) || done.some((d) => near(me, d, gap))) return false;
+          if (!lines) return true;
+          const l = arrow(o, x, y);
+          return l && !crosses(l, ic) && !done.some((d) => crosses(l, d) || crosses(d.line, me));
+        };
+        const all = o.tries.map((_, i) => o.tries[(i + n * 41) % o.tries.length]).map(([u, v]) => [L + u * (R - L - o.w), 20 + HEAD + v * (H - 40 - HEAD - o.h)]);
+        let at; const f = moved.length && o.free, me = f && { x: f[0], y: f[1], w: o.w, h: o.h };   // moving one leaves the others be
+        if (f && !near(me, mid, 14) && !done.some((d) => !d.o.at && near(me, d, 5))) at = f;
+        else for (const [gap, lines, c] of [[26, 1, 0], [14, 1, 0], [14, 0, 1], [5, 0, 2]]) if ((at = all.find(([x, y]) => fits(x, y, gap, lines)))) { cost += c; break; }
+        if (!at) { at = all[0]; cost += 100; }
+        done.push({ o, x: at[0], y: at[1], w: o.w, h: o.h, line: arrow(o, ...at) });
+      }
+      return { done, cost };
+    };
+    let best; for (let n = 0; n < 24 && (!best || best.cost); n++) { const d = deal(n); if (!best || d.cost < best.cost) best = d; }   // no room for one: deal again
+    for (const { o, x, y } of best.done) { if (o.at) continue; o.hx = x; o.hy = y; o.free = [x, y]; }
+  }
+  // A phone, top to bottom: icon, the captures, the box, the files, the foot, with the same gap between each. Short of
+  // room the box gives way first, then the things. Open: the icon, the panel midway to the foot, the foot
+  let ICON = 61;
+  const rows = {}, GAP = 12, REST = 260;      // the icon's bottom; the least gap; the panel but for its pictures
+  function phone() {
+    const foot = Math.min(HEAD ? from() - 10 : H, ...[...document.querySelector('footer').children].filter((n) => n.offsetWidth).map((n) => n.offsetTop + n.parentNode.offsetTop));
+    ICON = HEAD || (foot - 88 - 4 * GAP - 59 - 210 >= 146 ? 88 : 61);   // with its name under it, if that doesn't squeeze the rest
+    const wide = Math.min(330, W - 36), room = foot - ICON - 4 * GAP - 59;                       // 59: the Stop bar and the file's name
+    const dz = Math.round(Math.max(210, Math.min(wide, room - 205))), k = Math.max(.6, Math.min(1, (room - dz) / 205, (W - 32) / 2 / 156));
+    stage.style.setProperty('--k', k.toFixed(3));
+    const up = Math.max(...THINGS.filter((o) => o.el.matches('.act')).map((o) => o.el.offsetHeight)), low = Math.max(...THINGS.filter((o) => o.el.matches('.file')).map((o) => o.el.offsetHeight));
+    const gap = Math.max(8, (foot - ICON - up - low - dz) / 4), tight = foot - ICON - 2 * GAP - REST < 130;
+    stage.classList.toggle('tight', tight);
+    Object.assign(rows, { top: ICON + gap, tall: up, dz, cy: ICON + 2 * gap + up + dz / 2, low: ICON + 3 * gap + up + dz, foot, from: tight && !HEAD ? 0 : ICON });
+    return Math.max(90, Math.min(220, foot - rows.from - 2 * GAP - REST));
+  }
+  function place(resized) {
+    if (!w) return;
+    W = stage.clientWidth; H = stage.clientHeight; cx = W / 2; cy = H / 2;
+    const small = (HEAD ? innerWidth : W) < 828;
+    // the picture area gives way on short screens so the whole panel fits
+    if (!small) { stage.style.removeProperty('--k'); stage.classList.remove('tight'); }
+    const root = w.document.documentElement.style; root.setProperty('--gridmax', (gridMax = small ? phone() : Math.max(130, Math.min(220, H - 88 - REST, from() - HEAD - (HEAD ? 24 : 84) - REST))) + 'px');
+    if (small) { cy = rows.cy; root.setProperty('--dz', rows.dz + 'px'); } else root.removeProperty('--dz');
+    if (!bare() && !easing) app.settle();
+    const h = parseFloat(panel.style.height), d = w.$('dropzone');
+    if (d.offsetHeight) { place.dz = d.offsetTop + d.offsetHeight / 2; place.dw = d.offsetWidth; place.dh = d.offsetHeight; }
+    const top = Math.round(bare() ? cy - place.dz : small ? (rows.from + rows.foot - h) / 2 : openTop(h));
+    panel.style.transform = $('edge').style.transform = `translate(${cx - W / 2}px, ${top}px)`;
+    if (!easing) $('edge').style.height = h + 'px';
+    // where the arrows end: the drop area, or the open panel
+    box = bare() ? new DOMRect(cx - place.dw / 2, cy - place.dh / 2, place.dw, place.dh) : new DOMRect(cx - panel.offsetWidth / 2, top, panel.offsetWidth, h);
+    if (bare()) Object.assign($('tips').style, { transform: `translate(${box.x + 1}px, ${box.y + 1}px)`, width: box.width - 2 + 'px', height: box.height - 2 + 'px' });
+    const up = HEAD;
+    // midway between the page's top and the box, or the open panel, with its name under it: as much space over the icon as under the name
+    const over = (bare() ? box.y : top) - up, size = small ? .4 : bare() ? (over < 140 ? .6 : 1) : iconSize(over), tall = 108 * size, name = small ? ICON === 88 && !stage.matches('.tight.open') : named(over, tall);
+    const iy = (small && bare() ? 40 : up + over / 2 - (name ? NAME / 2 : 0)), dx = `translateX(${cx - W / 2}px)`;
+    icon.style.transform = `${dx} translateY(${iy}px) scale(${size.toFixed(3)})`;
+    $('name').style.transform = `${dx} translateY(${iy + tall / 2 + NAME - 5}px)`; $('name').classList.toggle('on', name);
+    for (const o of THINGS) { o.w = o.el.offsetWidth; o.h = o.el.offsetHeight; o.mid = 0; }
+    cy0 = cy; const key = [W, H, ...(small ? [bare(), box.height] : []), ...THINGS.map((o) => o.h)].join();   // the panel opening or changing moves nothing
+    if (key !== laid) { if (laid.split(',').slice(0, 2).join() !== W + ',' + H) for (const o of THINGS) o.free = null; laid = key; scatter(small); for (const o of THINGS) if (o.at) [o.hx, o.hy] = kept(o); }
+    for (const o of THINGS) {
+      // one that's in the panel stays where it was let go until it has faded; giveBack() puts it home
+      if (o !== held && !o.go && !o.in && (o.x !== o.hx || o.y !== o.hy)) {
+        if (resized || !o.set) { o.x = o.hx; o.y = o.hy; } else glide(o);
+      }
+      o.set = true; draw(o);
+    }
+  }
+
+  // ---------- drawing: a thing, and its arrow towards the side of the box ----------
+  function draw(o) {
+    o.el.style.transform = `translate(${o.x.toFixed(1)}px, ${o.y.toFixed(1)}px)`;
+    const l = o.in || o.homing ? null : arrow(o, o.x, o.y);
+    o.g.style.opacity = l ? 1 : 0;
+    if (!l) return;
+    const { x0, y0, x1, y1 } = l, n = (v) => v.toFixed(1);
+    // drawn from the box back, so the dashes hold still at the box while a thing is dragged
+    o.line.setAttribute('d', `M${n(x1)} ${n(y1)}L${n(x0)} ${n(y0)}`);
+  }
+  // a plain glide, no overshoot, to where it belongs: back onto the page, or out of the panel's way
+  function glide(o) { o.go = { x: o.x, y: o.y, t: performance.now() }; if (!moving) { moving = true; requestAnimationFrame(tick); } }
+  function tick(now) {
+    let busy = false;
+    for (const o of THINGS) {
+      if (!o.go) continue;
+      const { x, y, t } = o.go, k = calm.matches ? 1 : Math.max(0, Math.min(1, (now - t) / 260)), e = 1 - (1 - k) ** 3;
+      o.x = x + (o.hx - x) * e; o.y = y + (o.hy - y) * e;
+      if (k === 1) o.go = null; else busy = true;
+      draw(o);
+    }
+    if (busy) requestAnimationFrame(tick); else moving = false;
+  }
+
+  // ---------- into the panel, and back out ----------
+  // where its picture is on the page; the screenshot's is the region in it (.sel)
+  function picture(o) {
+    const pic = o.el.querySelector('.pic, .scr').getBoundingClientRect();
+    return o.id !== 'shot' ? pic : new DOMRect(pic.x + pic.width * SHOT.x, pic.y + pic.height * SHOT.y, pic.width * SHOT.w, pic.height * SHOT.h);
+  }
+  function take(o) {
+    const from = picture(o);
+    o.in = true; o.go = null; o.el.classList.add('in'); o.g.style.opacity = 0;
+    const before = app.state.media.length;
+    w.addMedia([o.item(o)]);                              // the app's own function, as its drop handler calls it
+    o.added = app.state.media[before];
+    if (!calm.matches) fly(o, from);
+  }
+  // its picture travels from where it was let go to its tile in the panel, following the panel as that opens;
+  // the tile itself stays unseen until the picture lands on it
+  function fly(o, from) {
+    const it = o.added, b = stage.getBoundingClientRect(), img = Object.assign(new Image(), { className: 'fly', alt: '', draggable: false });
+    img.src = o.id === 'shot' ? it.preview : o.el.querySelector('img').currentSrc;
+    stage.append(img);
+    const tile = () => w.$('grid').querySelectorAll('.m')[app.state.media.indexOf(it)]?.querySelector('.fit');
+    const t0 = performance.now(), MS = MOVE;
+    let hid = null;
+    const step = () => {
+      const f = o.in && o.added === it ? tile() : null, k = Math.min(1, (performance.now() - t0) / MS), e = inOut(k);
+      if (hid && hid !== f) hid.style.opacity = '';
+      if (!f) { img.remove(); return; }                  // taken out again on the way
+      hid = f; f.style.opacity = 0;
+      const p = panel.getBoundingClientRect(), r = f.querySelector('img').getBoundingClientRect(), ok = r.width > 1;
+      const to = ok ? { x: p.x + r.x, y: p.y + r.y, width: r.width, height: r.height } : from, mix = (n) => from[n] + (to[n] - from[n]) * e;
+      img.style.width = mix('width') + 'px'; img.style.height = mix('height') + 'px';
+      img.style.transform = `translate(${mix('x') - b.x}px, ${mix('y') - b.y}px)`;
+      if (k < 1 || (!ok && performance.now() - t0 < 1500)) requestAnimationFrame(step);
+      else { f.style.opacity = ''; requestAnimationFrame(() => img.remove()); }
+    };
+    step();
+  }
+  // The panel redraws its pictures from scratch whenever one comes or goes. This eases the ones that stay, the picture
+  // area, all that's below it and the outline from how they were to how they'll be, in step with fly().
+  let easing = 0;
+  const tiles = new WeakMap();                           // where each picture in the panel was on the page, last it was seen
+  const MOVE = 460, inOut = (k) => (k < .5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2);
+  function easeGrid() {
+    w.ownEase = true;                                    // the panel's own version of this stays out of the way
+    const redraw = w.renderMedia, grid = w.$('grid'), body = w.document.body;
+    let drawn = [];                                      // what the tiles on screen stand for, in order
+    const box = (f) => f.querySelector('.fit') || f;
+    w.renderMedia = () => {
+      const was = new Map(), g0 = grid.offsetHeight, h0 = body.offsetHeight, t = grid.getBoundingClientRect();
+      if (g0) [...grid.querySelectorAll('.m')].forEach((f, i) => { const b = box(f).getBoundingClientRect(); if (drawn[i]) was.set(drawn[i], { x: b.x - t.x, y: b.y - t.y, w: b.width, h: b.height, img: f.querySelector('.fit img'), ar: box(f).style.getPropertyValue('--ar'), nat: box(f).style.getPropertyValue('--nat') }); });
+      if (g0) { const p = panel.getBoundingClientRect(); [...grid.querySelectorAll('.m')].forEach((f, i) => { const r = f.querySelector('.fit img')?.getBoundingClientRect(); if (drawn[i] && r?.width > 1) tiles.set(drawn[i], new DOMRect(p.x + r.x, p.y + r.y, r.width, r.height)); }); }
+      cancelAnimationFrame(easing); easing = 0; grid.style.height = body.style.height = panel.style.minHeight = '';
+      redraw();
+      drawn = [...app.state.media];
+      const figs = [...grid.querySelectorAll('.m')], stay = [];
+      drawn.forEach((it, i) => {
+        const a = was.get(it), f = figs[i]; if (!f) return;
+        if (!a && it.ar && f.querySelector('.fit')) {    // a new one of a known shape: laid out right before its picture loads
+          box(f).style.setProperty('--ar', it.ar); box(f).style.setProperty('--nat', it.nat + 'px');
+          if (figs.length === 1) grid.style.aspectRatio = String(Math.min(2.4, Math.max(1, it.ar)));
+        }
+        if (!a) return;
+        if (a.img && a.ar) {                             // keep the picture that's already loaded: no blank frame, and a GIF plays on
+          box(f).querySelector('img').replaceWith(a.img); box(f).style.setProperty('--ar', a.ar); box(f).style.setProperty('--nat', a.nat);
+          if (figs.length === 1) grid.style.aspectRatio = String(Math.min(2.4, Math.max(1, a.ar)));
+        }
+        stay.push({ f, el: box(f), a });
+      });
+      app.settle();                                      // the panel's final height now, not a moment later
+      if (!stay.length || calm.matches) { place(); return; }
+      const g1 = grid.offsetHeight, h1 = w.innerHeight, o = grid.getBoundingClientRect(), shape = grid.style.aspectRatio;
+      for (const s of stay) { const b = s.el.getBoundingClientRect(); s.b = { x: b.x - o.x, y: b.y - o.y, w: b.width, h: b.height }; }
+      if (g0 === g1 && h0 === h1 && stay.every(({ a, b }) => ['x', 'y', 'w', 'h'].every((n) => Math.abs(a[n] - b[n]) < .5)) && stay.length === figs.length) { place(); return; }
+      const t0 = performance.now(), pic = (s) => s.el !== s.f;
+      for (const s of stay) { s.f.style.overflow = 'visible'; s.el.style.zIndex = 1; }   // over the other cells on its way
+      panel.style.minHeight = h0 + 'px';                  // if it's getting shorter, its foot stays in view till the end
+      grid.style.aspectRatio = 'auto';
+      const step = () => {
+        const k = Math.min(1, (performance.now() - t0) / MOVE), e = inOut(k), mix = (a, b) => a + (b - a) * e;
+        app.hush();                                      // its own row snapping waits for the end
+        if (k === 1) {
+          easing = 0; grid.style.height = body.style.height = panel.style.minHeight = ''; grid.style.aspectRatio = shape;
+          for (const s of stay) { s.f.style.overflow = s.el.style.zIndex = s.el.style.transform = ''; if (pic(s)) s.el.style.width = s.el.style.height = ''; }
+          w.snapToRows(); place(); return;
+        }
+        const h = mix(h0, h1); grid.style.height = mix(g0, g1) + 'px'; body.style.height = $('edge').style.height = h + 'px';
+        for (const s of stay) { s.el.style.transform = 'none'; if (pic(s)) { s.el.style.width = mix(s.a.w, s.b.w) + 'px'; s.el.style.height = mix(s.a.h, s.b.h) + 'px'; } }
+        const at = grid.getBoundingClientRect(), now = stay.map((s) => s.el.getBoundingClientRect());
+        stay.forEach((s, i) => { s.el.style.transform = `translate(${mix(s.a.x, s.b.x) - (now[i].x - at.x)}px, ${mix(s.a.y, s.b.y) - (now[i].y - at.y)}px)`; });
+        easing = requestAnimationFrame(step);
+      };
+      step();
+    };
+  }
+  function giveBack(o) {
+    const from = tiles.get(o.added), shot = o.added.preview;
+    o.in = false; o.added = null; o.homing = !!from && !calm.matches; o.x = o.hx; o.y = o.hy; draw(o);
+    if (o.homing) flyHome(o, from, shot);
+    void o.el.offsetWidth; o.el.classList.remove('in');   // the same picture: new ones come only with a new load
+  }
+  // fly(), the other way: from its tile to its place on the page (the screenshot, to the region it was taken from), wherever that is by then
+  function flyHome(o, from, shot) {
+    const b = stage.getBoundingClientRect(), img = Object.assign(new Image(), { className: 'fly', alt: '', draggable: false }), t0 = performance.now();
+    img.src = o.id === 'shot' ? shot : o.el.querySelector('img').currentSrc; img.style.borderRadius = '4px';
+    stage.append(img); o.el.classList.add('homing');
+    const step = () => {
+      if (o.in) { img.remove(); o.homing = false; o.el.classList.remove('homing'); return; }   // dragged in again on the way
+      const k = Math.min(1, (performance.now() - t0) / MOVE), e = inOut(k), r = picture(o), mix = (n) => from[n] + (r[n] - from[n]) * e;
+      img.style.width = mix('width') + 'px'; img.style.height = mix('height') + 'px';
+      img.style.transform = `translate(${mix('x') - b.x}px, ${mix('y') - b.y}px)`;
+      if (k < 1) { requestAnimationFrame(step); return; }
+      o.homing = false; o.el.classList.remove('homing'); draw(o);
+      img.animate({ opacity: [1, 0] }, { delay: 120, duration: 120, fill: 'forwards' }).onfinish = () => img.remove();   // melts into the one that's there
+    };
+    step();
+  }
+  function sync() {                                      // the panel changed: show all of it, or only its drop area
+    const s = app.state, empty = !w.$('connect').hidden && !w.$('mediapane').hidden && !w.$('dropzone').hidden;
+    if (empty !== bare()) {
+      for (const o of THINGS) o.el.classList.remove('front');
+      stage.classList.toggle('bare', empty); stage.classList.toggle('open', !empty);
+      w.document.documentElement.classList.toggle('bare', empty);
+    }
+    for (const o of THINGS) if (o.in && !s.media.includes(o.added)) giveBack(o);
+    place();
+  }
+
+  // ---------- dragging ----------
+  const hot = (on) => w.document.body.classList.toggle('dragging', on);
+  const inside = (x, y, r = boxRect()) => x > r.left && x < r.right && y > r.top && y < r.bottom;
+  for (const o of THINGS) {
+    let gx, gy, sx, sy, moved;
+    o.el.addEventListener('pointerdown', (e) => {
+      if (e.button || held || !w || capturing) return;
+      held = o; o.go = null; moved = false; stack.push(...stack.splice(stack.indexOf(o), 1)); stack.forEach((t, i) => t.el.style.setProperty('--z', 4 + i));   // the last one touched is on top
+      gx = e.clientX - o.x; gy = e.clientY - o.y; sx = e.clientX; sy = e.clientY;
+      o.el.setPointerCapture(e.pointerId); o.el.classList.add('held');
+    });
+    o.el.addEventListener('pointermove', (e) => {
+      if (held !== o) return;
+      if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
+      if (!moved) { moved = true; grab(true); }
+      o.x = e.clientX - gx; o.y = e.clientY - gy; draw(o); if (!panelHidden()) hot(inside(e.clientX, e.clientY));
+    });
+    const end = (e) => {
+      if (held !== o) return;
+      held = null; o.el.classList.remove('held'); hot(false); grab(false);
+      if (e.type === 'pointerup' && moved && !panelHidden() && inside(e.clientX, e.clientY)) take(o);
+      else { if (moved) { const x = o.x, y = o.y; o.x = clampTo(x, W - o.w); o.y = Math.max(8 + HEAD, clampTo(y, H - o.h)); keep(o); o.x = x; o.y = y; } if (o.x !== o.hx || o.y !== o.hy) glide(o); }   // it stays there, all of it on the page
+    };
+    o.el.addEventListener('pointerup', end); o.el.addEventListener('pointercancel', end);
+    o.el.addEventListener('click', (e) => {              // only dragging puts it in; Return does for the keyboard (detail 0: no pointer)
+      if (e.detail || o.in || panelHidden() || !w) return;
+      take(o);
+    });
+  }
+  const panelHidden = () => capturing;
+
+  // ---------- real things: drop or paste anywhere on the page, the panel takes it ----------
+  let inner = 0, outT;
+  addEventListener('dragover', (e) => {
+    e.preventDefault(); if (!w || capturing) return;
+    e.dataTransfer.dropEffect = 'copy'; hot(true); stage.classList.add('incoming');
+    clearTimeout(outT); outT = setTimeout(() => { if (performance.now() - inner > 200) hot(false); stage.classList.remove('incoming'); }, 260);
+  });
+  addEventListener('drop', (e) => {
+    e.preventDefault(); clearTimeout(outT); stage.classList.remove('incoming');
+    if (w && !capturing) w.dispatchEvent(new w.DragEvent('drop', { dataTransfer: e.dataTransfer, cancelable: true }));
+  });
+  addEventListener('paste', (e) => {
+    if (w && !capturing) w.document.body.dispatchEvent(new w.ClipboardEvent('paste', { clipboardData: e.clipboardData, bubbles: true, cancelable: true }));
+  });
+
+  // ---------- drawing this page to a picture (a browser can't photograph itself) ----------
+  function paint(c, el) {                                // boxes, pictures, svg and text, where the page has them
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+    if (cs.visibility === 'hidden' || cs.opacity === '0' || !r.width) return;
+    c.save(); c.globalAlpha *= cs.opacity;
+    const rr = () => { c.beginPath(); c.roundRect(r.x, r.y, r.width, r.height, parseFloat(cs.borderRadius) || 0); };
+    if (cs.display !== 'inline' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+      const g = cs.backgroundImage.startsWith('linear-gradient') && cs.backgroundImage.match(/rgba?\([^)]+\)/g), f = g && c.createLinearGradient(0, r.y, 0, r.bottom);   // top to bottom, evenly spaced: all this page has
+      if (f) g.forEach((x, i) => f.addColorStop(i / (g.length - 1), x));
+      rr(); c.fillStyle = f || cs.backgroundColor; c.fill();
+    }
+    if (cs.borderStyle.includes('solid')) for (const [n, x, y, bw, bh] of [['Top', r.x, r.y, r.width, 1], ['Bottom', r.x, r.bottom - 1, r.width, 1], ['Left', r.x, r.y, 1, r.height], ['Right', r.right - 1, r.y, 1, r.height]])
+      if (parseFloat(cs[`border${n}Width`])) { c.fillStyle = cs[`border${n}Color`]; c.fillRect(x, y, bw, bh); }
+    if (cs.overflow === 'hidden') { rr(); c.clip(); }
+    if (el.className === 'well') { c.beginPath(); c.rect(r.x - 90, r.y - 170, r.width + 180, r.height + 169); c.clip(); }
+    if (el.className === 'sel') {                        // the region: dim what's outside it (its parent clips)
+      c.beginPath(); c.rect(r.x - 400, r.y - 400, r.width + 800, r.height + 800); c.rect(r.x, r.y, r.width, r.height); c.fillStyle = '#00000080'; c.fill('evenodd');
+      c.strokeStyle = '#ffffffd9'; c.lineWidth = 1; c.strokeRect(r.x - .5, r.y - .5, r.width + 1, r.height + 1);
+    }
+    if (el.localName === 'img') {
+      const nw = el.naturalWidth, nh = el.naturalHeight, k = Math.max(r.width / nw, r.height / nh), sw = r.width / k, sh = r.height / k;
+      if (cs.filter !== 'none') c.filter = cs.filter;
+      if (nw) c.drawImage(el, (nw - sw) / 2, (nh - sh) / 2, sw, sh, r.x, r.y, r.width, r.height);
+    } else if (el.localName === 'svg') {
+      c.translate(r.x, r.y); c.scale(r.width / el.viewBox.baseVal.width, r.height / el.viewBox.baseVal.height); c.fillStyle = c.strokeStyle = cs.color; c.lineWidth = parseFloat(cs.strokeWidth); c.lineCap = c.lineJoin = 'round';
+      el.querySelectorAll('path').forEach((p) => { const d = new Path2D(p.getAttribute('d')); if (cs.stroke === 'none') c.fill(d, 'evenodd'); else c.stroke(d); });
+    } else for (const n of el.childNodes) {
+      if (n.nodeType === 1) { paint(c, n); continue; }
+      if (n.nodeType !== 3 || !n.data.trim()) continue;
+      const lines = [], g = document.createRange();
+      for (let i = 0; i < n.length; i++) {
+        g.setStart(n, i); g.setEnd(n, i + 1); const b = g.getBoundingClientRect(); if (!b.width) continue;
+        const l = lines.at(-1);
+        if (l && Math.abs(l.y - b.y) < 3) { l.s += n.data[i]; l.r = b.right; } else lines.push({ s: n.data[i], x: b.x, y: b.y, h: b.height, r: b.right });
+      }
+      c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; c.textBaseline = 'middle';
+      for (const l of lines) {
+        if (cs.display === 'inline' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') { c.fillStyle = cs.backgroundColor; c.fillRect(l.x, l.y - 2, l.r - l.x, l.h + 4); }
+        c.fillStyle = cs.color; c.fillText(l.s.trimEnd(), l.x, l.y + l.h / 2);
+      }
+    }
+    c.restore();
+  }
+  function camera() {                                    // things are painted once, then placed as they move
+    const S = 2, sprites = new Map();
+    for (const o of stack) {
+      if (o.in) continue;
+      const keep = o.el.style.transform; o.el.style.transform = 'none';
+      const b = stage.getBoundingClientRect(), cv = Object.assign(document.createElement('canvas'), { width: (o.w + 8) * S, height: (o.h + 8) * S }), c = cv.getContext('2d');
+      c.scale(S, S); c.translate(4 - b.x, 4 - b.y); paint(c, o.el); o.el.style.transform = keep; sprites.set(o, cv);
+    }
+    return (r, scale = S) => {
+      const cv = Object.assign(document.createElement('canvas'), { width: Math.round(r.width * scale), height: Math.round(r.height * scale) }), c = cv.getContext('2d');
+      const b = stage.getBoundingClientRect(), css = getComputedStyle(document.documentElement);
+      c.scale(scale, scale); c.translate(-r.x, -r.y); c.fillStyle = css.backgroundColor; c.fillRect(r.x, r.y, r.width, r.height);
+      if (!HEAD) { paint(c, icon); paint(c, $('name')); } else { paint(c, $('menubar')); if (dock.offsetHeight) paint(c, dock); } paint(c, document.querySelector('footer'));
+      c.translate(b.x, b.y); c.strokeStyle = css.getPropertyValue('--line'); c.lineWidth = 1;
+      for (const [o] of sprites) {
+        if (o.in || o.g.style.opacity === '0') continue;
+        c.setLineDash([3, 2]); c.stroke(new Path2D(o.line.getAttribute('d'))); c.setLineDash([]);
+      }
+      for (const [o, s] of sprites) {
+        if (o.in) continue;
+        c.drawImage(s, o.x - 4, o.y - 4, o.w + 8, o.h + 8);
+      }
+      return cv;
+    };
+  }
+
+  // ---------- capture region / window: the panel steps aside, as in the app ----------
+  const aside = (on) => { capturing = on; stage.classList.toggle('capturing', on); };
+  // what Window can pick, front to back: the files, and behind them this whole page
+  const windows = () => [...stack.filter((o) => !o.in).reverse().map((o) => o.el.getBoundingClientRect()), new DOMRect(0, 0, innerWidth, innerHeight)];
+  function pick(mode) {
+    return new Promise((ok) => {
+      const cap = document.createElement('div'), sel = document.createElement('i'); cap.id = 'cap'; cap.className = mode; cap.append(sel); document.body.append(cap);
+      let a = null, r = null;
+      const show = () => { sel.style.display = r ? 'block' : 'none'; if (r) Object.assign(sel.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' }); };
+      const done = (v) => { cap.remove(); removeEventListener('keydown', key, true); ok(v); };
+      const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } };
+      const under = (e) => windows().find((r) => inside(e.clientX, e.clientY, r));
+      addEventListener('keydown', key, true); window.focus();
+      cap.onpointerdown = (e) => { if (e.button) return; cap.setPointerCapture(e.pointerId); a = [e.clientX, e.clientY]; };
+      cap.onpointermove = (e) => {
+        if (mode === 'window') r = under(e);
+        else if (a) r = new DOMRect(Math.min(a[0], e.clientX), Math.min(a[1], e.clientY), Math.abs(a[0] - e.clientX), Math.abs(a[1] - e.clientY));
+        show();
+      };
+      cap.onpointerup = (e) => { if (!a) return; if (mode === 'window') r = under(e); done(r && r.width > 7 && r.height > 7 ? r : null); };
+    });
+  }
+  async function screenshot(mode) {
+    if (capturing) return null;
+    aside(true);
+    try { const r = await pick(mode); return r && camera()(r).toDataURL('image/png'); }
+    finally { aside(false); }
+  }
+
+  // ---------- record: the app's own area picker and Stop bar over this page; the frames play back as one picture ----------
+  let clip = null;
+  const over = (src, css) => {
+    const f = Object.assign(document.createElement('iframe'), { className: 'over', src });
+    f.style.cssText = css + `;color-scheme:${document.documentElement.dataset.theme || 'normal'}`; document.body.append(f); return f;
+  };
+  const once = (f, ...names) => new Promise((ok) => names.forEach((n) => f.addEventListener(n, (e) => ok(e), { once: true })));
+  async function record() {
+    if (capturing) return null;
+    aside(true);
+    const extra = [];
+    try {
+      const reg = over('app/region.html?v=9f5df709', 'inset:0;width:100%;height:100%'); extra.push(reg);
+      reg.regionWindows = windows;
+      reg.onload = () => reg.contentWindow.focus();
+      leave = () => reg.dispatchEvent(new Event('region-cancel'));
+      const e = await once(reg, 'region-done', 'region-cancel');
+      if (e.type !== 'region-done') return null;
+      const { x, y, width, height } = e.detail, r = new DOMRect(x, y, width, height);
+      const b = e.detail.bar, bar = over('app/recbar.html?v=ffd722dd', `left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px`); extra.push(bar);   // takes over from the picker's bar, in its spot
+      leave = () => bar.dispatchEvent(new Event('region-discard'));   // Esc drops it
+      await once(bar, 'load'); reg.remove(); bar.contentWindow.addEventListener('keydown', keys, true); window.focus();
+      const area = document.createElement('div'); area.id = 'area'; area.style.cssText = `left:${x - 1}px;top:${y - 1}px;width:${width + 2}px;height:${height + 2}px`;
+      document.body.append(area); extra.push(area);
+      const shoot = camera(), k = Math.min(1.5, 640 / width), frames = [], MS = 100;
+      const t = setInterval(() => { if (frames.length < 100) frames.push(shoot(r, k).toDataURL('image/jpeg', .85)); else bar.dispatchEvent(new Event('region-stop')); }, MS);
+      frames.push(shoot(r, k).toDataURL('image/jpeg', .85));
+      const end = await once(bar, 'region-stop', 'region-discard'); clearInterval(t);
+      if (end.type === 'region-discard') return null;    // the bar's ×
+      const n = frames.length, iw = Math.round(width * k), ih = Math.round(height * k);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${iw}" height="${ih}" viewBox="0 0 ${iw} ${ih}"><style>.f{visibility:hidden;animation:f ${n * MS}ms step-end infinite}@keyframes f{0%{visibility:visible}${100 / n}%{visibility:hidden}}</style>`
+        + frames.map((f, i) => `<image ${i ? `class="f" style="animation-delay:${i * MS}ms"` : ''} width="${iw}" height="${ih}" href="${f}"/>`).join('') + '</svg>';
+      clip = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      return 'Screen Recording.gif';
+    } finally { leave = null; extra.forEach((n) => n.remove()); aside(false); }
+  }
+
+  // ---------- keys: ⌘⇧6 to 9 run the tools and Esc gets out, from anywhere on the page, as in the app ----------
+  let leave = null;   // what Esc ends while recording: the picker, then the recording
+  const TOOL = { Digit6: 'region', Digit7: 'record', Digit8: 'window', Digit9: 'pick' };
+  function keys(e) {
+    const tool = e.metaKey && e.shiftKey && TOOL[e.code];
+    if (e.key === 'Escape' && leave) { e.preventDefault(); e.stopImmediatePropagation(); leave(); }
+    else if (e.currentTarget !== window || !w || capturing) return;   // in the box, the panel has these keys itself
+    else if (tool) { e.preventDefault(); w.document.querySelector(`.dz[data-act="${tool}"]`).click(); }
+    else if (e.key === 'Escape' && !bare()) { e.preventDefault(); w.arena.hide(); }
+  }
+  addEventListener('keydown', keys, true);
+
+  // ---------- the panel ----------
+  let tries = 0;
+  function start() {
+    let ok = false; try { ok = !!panel.contentWindow.arena; } catch { /* the browser's error page */ }
+    if (!ok) { if (tries++ < 5) setTimeout(() => { panel.src = 'app/index.html?' + tries; }, 400 * tries); return; }   // it didn't load: ask again
+    panel.removeEventListener('load', start);
+    w = panel.contentWindow; const d = w.document;
+    const css = d.createElement('style');
+    css.textContent = `header, .search, .own { transition: opacity .3s .08s; }
+      html.bare :is(header, .search, .own) { opacity: 0; visibility: hidden; transition: none; }
+      /* with something in it: the channels are only ghosts here, and the one thing to press is the download */
+      .tabs, .list, footer { display: none; }
+      /* hovering is CSS alone, at once on the way in and a short fade on the way out: each button carries its own hint */
+      .dz, .mode, .edit, .hbtn { transition: background .8s cubic-bezier(.22, 1, .36, 1), color .8s cubic-bezier(.22, 1, .36, 1); }   /* most of the way at once, then it settles */ :is(.dz, .mode, .edit, .hbtn):hover { transition: none; }
+      #dzlabel { display: none; } .dz-actions { position: static; }
+      .hint { display: contents; } .hint :is(b, span) { position: absolute; left: 16px; right: 16px; transform: translateY(-50%); text-align: center; font-weight: normal; line-height: 1.25; color: var(--meta); pointer-events: none; transition: opacity .8s cubic-bezier(.22, 1, .36, 1), visibility .8s; }
+      .dropzone > .hint:not(.drop) > * { transition: opacity .8s .45s cubic-bezier(.22, 1, .36, 1), visibility 0s .45s; }   /* a beat after the ones before have gone */
+      .hint b { top: 25%; font-size: 18px; } .hint span { top: 75%; font-size: 12px; }
+      :is(.dz .hint, .hint.drop, .dropzone:has(.dz:focus-visible, .dz:hover) > .hint, :is(.grab, .bare:has(.dragging)) .hint) > * { visibility: hidden; opacity: 0; }
+      :is(.dz:hover .hint, .dropzone:not(:has(.dz:hover)) .dz:focus-visible .hint, :is(.grab, .bare:has(.dragging)) .hint.drop) > * { visibility: visible; opacity: 1; }
+      :is(.grab, .bare:has(.dragging)) .dropzone .dz .hint > * { visibility: hidden; opacity: 0; }
+      :is(.grab .dropzone, .bare:has(.dragging) .dropzone, .dropzone:has(.dz:hover, .dz:focus-visible)) .hint > * { transition: none; }
+      .own { flex-shrink: 0; padding: 11px 0 21px; font-weight: bold; color: var(--fg); }
+      .own h2 { height: 33px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid; font-size: 14px; }
+      .own a { margin-top: 10px; height: 42px; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #0a0a0a; font-size: 15px; text-decoration: none; cursor: pointer;
+        /* silver, as the app icon's folder: its shading and lit top edge, a soft band of light across it, and letters cut in (lit along their foot) */
+        background: linear-gradient(100deg, #fff0 22%, #ffffff61 42%, #ffffff24 54%, #fff0 74%), linear-gradient(#d6d6d6, #b3b3b3);
+        box-shadow: inset 0 1px #f7f7f7, inset 0 -1px #8f8f8f, inset 1px 0 #ffffff4d, inset -1px 0 #ffffff4d, 0 0 0 1px #0000001f, 0 2px 4px #0000004d; text-shadow: 0 1px #fff9; }
+      .own a .icon { filter: drop-shadow(0 1px #fff9); }
+      .own a:hover { background: linear-gradient(100deg, #fff0 12%, #ffffff8c 42%, #ffffff40 58%, #fff0 86%), linear-gradient(#e2e2e2, #bebebe); }
+      .own a:active { background: linear-gradient(#a8a8a8, #c2c2c2); box-shadow: inset 0 1px 3px #0000008c, inset 0 -1px #e6e6e6, 0 0 0 1px #0000001f; }   /* pressed in: the light turns over */ .own a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+      .site { display: flex; flex-shrink: 0; padding: 10px; margin: -10px; border-radius: 3px; cursor: pointer; } .site:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
+      header { -webkit-app-region: no-drag; } .resize, .grip { display: none; }
+      .grid { max-height: var(--gridmax, 220px); }
+      .grid:has(.m ~ .m, .crow ~ .crow) .m.pic .fit { width: 100cqw; height: 100cqh; } .grid:has(.m ~ .m, .crow ~ .crow) .m.pic .fit img { object-fit: cover; }   /* side by side they fill their tiles; one alone shows whole */
+      html.bare .dropzone { aspect-ratio: auto; height: var(--dz, 330px); }`;
+    d.head.append(css);
+    const mark = d.querySelector('header .logo'), site = d.createElement('a');   // the mark goes to Are.na
+    Object.assign(site, { className: 'site', href: 'https://www.are.na/', target: '_blank', rel: 'noopener', title: 'Are.na', draggable: false });
+    site.setAttribute('aria-label', 'Are.na'); mark.replaceWith(site); site.append(mark);
+    const own = d.createElement('div'); own.className = 'own';
+    own.innerHTML = `<h2>Add to your own desktop</h2><a href="${document.querySelector('.get').href}" target="_top" draggable="false">Download for Mac<svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v10M3.5 7.5 8 12l4.5-4.5"/></svg></a>`;
+    d.getElementById('connect').append(own);
+    w.setDzLabel = () => {};                             // the app's own, script-driven hints
+    for (const b of d.querySelectorAll('.dz')) { b.setAttribute('aria-label', b.dataset.tip.split('|')[0]); b.insertAdjacentHTML('beforeend', `<span class="hint" aria-hidden="true">${hint(b.dataset.tip)}</span>`); }
+    d.getElementById('dropzone').insertAdjacentHTML('beforeend', `<div class="hint">${hint('Drag anything in|Files, screenshots, recordings')}</div><div class="hint drop">${hint('Drop it here')}</div>`);
+    const js = d.createElement('script');                // the panel's own state, which its script keeps to itself
+    js.textContent = `window.panelApp = { state, hush: () => clearTimeout(snapTimer), };`; d.body.append(js); app = w.panelApp; w.$ = (id) => d.getElementById(id);
+    // as tall as what's in it
+    app.settle = () => { if (app.state.media.length) panel.style.height = Math.ceil(own.getBoundingClientRect().bottom) + 'px'; };
+    new w.ResizeObserver(() => { if (!easing && !bare()) place(); }).observe(w.$('grid'));   // a dropped picture's shape is known once it has loaded
+
+    const a = w.arena;
+    a.screenshot = screenshot; a.record = record; a.preview = async (p) => (/^Screen Recording/.test(p) ? clip : null);
+    let full = null;
+    a.resizeBy = (dy) => { if (!Number.isFinite(dy)) return; panel.style.height = Math.max(300, Math.round(parseFloat(panel.style.height) + dy)) + 'px'; place(); setTimeout(() => w.snapToRows(), 60); };
+    a.compact = (h) => { full ??= panel.style.height; panel.style.height = Math.round(h) + 'px'; place(); };
+    a.hide = () => { if (full) { panel.style.height = full; full = null; } w.leaveDone(); w.reopenPanel(); };   // closing empties it
+
+    panel.style.height ||= '694px';
+    d.addEventListener('dragover', () => { inner = performance.now(); });
+    w.addEventListener('keydown', keys, true);
+    // Tab walks the page as usual (in the app it switches views), and the keys that pick and connect channels do nothing: there are only ghosts
+    w.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab' || (!bare() && ((e.metaKey && e.shiftKey && /^(Enter|Digit1)$/.test(e.code)) || (e.target.id === 'q' && /^(Enter|Arrow(Up|Down))$/.test(e.key))))) e.stopImmediatePropagation();
+    }, true);
+    new MutationObserver(sync).observe(d.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    easeGrid(); sync(); dealt.then(() => { stage.classList.add('ready'); place(); });
+    requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.add('moves')));
+  }
+  new ResizeObserver(place).observe(stage);
+  panel.addEventListener('load', start);
+  if (panel.contentDocument?.readyState === 'complete' && panel.contentWindow.arena) start();
+</script>
+<script>
+  // Agentation feedback toolbar and live reload: only on a local server, so they never ship
+  if (['localhost', '127.0.0.1'].includes(location.hostname) && window.top === window) {
+    // off for now; uncomment to bring the toolbar back: const s = document.createElement('script'); s.src = '../app/vendor/agentation.js'; s.dataset.endpoint = 'http://localhost:4747'; s.dataset.app = 'arenaOS home (drop box)'; document.body.appendChild(s);
+    // document.querySelector('footer').style.right = '84px';   // room for the toolbar's button
+    const watched = [location.pathname.endsWith('/') ? location.pathname + 'index.html' : location.pathname, 'theme.js', 'app/index.html'];
+    const stamp = () => Promise.all(watched.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' }).then((r) => r.headers.get('last-modified') + r.headers.get('content-length')).catch(() => ''))).then((a) => a.join('|'));
+    let first; setInterval(async () => { const now = await stamp(); if (now.split('|').includes('')) return; first ??= now; if (now !== first) location.reload(); }, 1000);   // a request the server dropped isn't a change
+  }
+</script>
+</body>
+</html>
