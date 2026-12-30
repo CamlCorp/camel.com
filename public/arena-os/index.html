@@ -92,12 +92,7 @@
   /* the empty box is glass over a picture, as on a phone: #glow draws both, and a little of the picture's light round the box. The panel over it is clear then, but for its words and dashes */
   #glow { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .35s; } .ready.glow:not(.over) #glow { opacity: 1; } .over #glow { transition: opacity .2s ease-out; }   /* .over: something is being dragged in, so it goes at once */
   .capturing #glow { opacity: 0 !important; transition: none; }
-  .glow #panel { background: none; }
-  /* pointing at a thing: the box's own words are cut out of the panel (--w) while #tips says its own there */
-  @property --w { syntax: '<number>'; inherits: false; initial-value: 1; }
-  .glow #panel { --cut: linear-gradient(#000 0 calc(var(--dt) + .25 * var(--dh) - 14px), rgb(0 0 0 / var(--w)) 0 calc(var(--dt) + .25 * var(--dh) + 14px), #000 0 calc(var(--dt) + .75 * var(--dh) - 11px), rgb(0 0 0 / var(--w)) 0 calc(var(--dt) + .75 * var(--dh) + 11px), #000 0);
-    --rim: linear-gradient(90deg, #000 14px, #0000 0 calc(100% - 14px), #000 0); -webkit-mask: var(--cut), var(--rim); mask: var(--cut), var(--rim); transition: --w .8s .45s cubic-bezier(.22, 1, .36, 1), opacity .15s; }
-  .glow.grab #panel { transition: --w 0s; }
+  .glow #panel { background: none; transition: opacity .15s; }
   .capturing :is(#panel, #edge) { opacity: 0; pointer-events: none; }
 
   #threads { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
@@ -132,19 +127,6 @@
   .mac footer { pointer-events: none; } .mac footer > * { pointer-events: auto; }   /* the Dock lies under this strip */
   :root { --bar: #0000000d; --lit: #0000001f; --tray: #00000012; --tip: #f4f4f2; --tipedge: #d4d4d2; } #menubar img { filter: invert(1); }
   @media (prefers-color-scheme: dark) { :root { --bar: #ffffff1a; --lit: #ffffff33; --tray: #ffffff24; --tip: #3a3a38; --tipedge: #565654; } #menubar img { filter: none; } }
-  /* what the box says about the thing pointed at, over what it says by itself. Only :hover shows it */
-  #tips { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
-  #tips p { visibility: hidden; opacity: 0; transition: opacity .8s .45s cubic-bezier(.22, 1, .36, 1), visibility 1.25s; } #tips p > * { color: transparent; transition: color .8s cubic-bezier(.22, 1, .36, 1); }   /* the words go; a beat later their backing does, and the box's own words come in */
-  #tips :is(b, span) { position: absolute; left: 2px; right: 2px; transform: translateY(-50%); background: var(--bg); text-align: center; font-weight: normal; }
-  .open #tips { display: none; }
-  #tips b { top: 25%; font-size: 18px; line-height: 26px; } #tips span { top: 75%; font-size: 12px; line-height: 20px; }
-  @media (hover: hover) {
-    .ready.bare:not(.capturing, .grab):has(#o-image:hover:not(.in)) .t-image, .ready.bare:not(.capturing, .grab):has(#o-file:hover:not(.in)) .t-file,
-    .ready.bare:not(.capturing, .grab):has(#o-shot:hover:not(.in)) .t-shot, .ready.bare:not(.capturing, .grab):has(#o-rec:hover:not(.in)) .t-rec { visibility: visible; opacity: 1; }
-    .ready:has(.obj:hover) #tips :is(p, p > *) { transition: none; } .ready:has(.obj:hover) #tips p > * { color: var(--meta); }   /* at once on the way in, a fade on the way out */
-  }
-  .glow #tips :is(b, span) { background: none; text-shadow: 0 0 10px var(--halo), 0 1px 2px var(--halo); } :root { --halo: #ffffff73; } @media (prefers-color-scheme: dark) { :root { --halo: #0006; } }
-  @media (hover: hover) { .ready.glow:has(.obj:hover) #tips p > * { color: var(--fg); } .ready.bare.glow:not(.capturing, .grab):has(.obj:hover:not(.in)) #panel { --w: 0; transition: --w 0s; } }
   .open #threads { z-index: 1; }
   .bare footer { z-index: 3; }   /* the panel's unseen lower half is under it */
   /* the drop box's own line: 1px, dashed, --border in app/index.html */
@@ -305,7 +287,6 @@
   <svg id="threads" aria-hidden="true"></svg>
   <iframe id="panel" src="app/index.html?v=ae0158f1" title="The arenaOS panel, with sample channels"></iframe>
   <div id="edge"></div>
-  <div id="tips" aria-hidden="true"></div>
 
   <section id="phone" aria-label="Get arenaOS on your Mac">
     <div id="plate" aria-hidden="true"><img class="slide" alt=""></div>
@@ -575,21 +556,16 @@ void main() {
   // what the panel is given. Its page is in app/, so it needs the whole address; ar and nat are the picture's shape
   const shown = (o) => { const i = o.el.querySelector('img'); return { preview: i.src, ar: i.naturalWidth / i.naturalHeight, nat: i.naturalWidth }; };
   const THINGS = [
-    { id: 'image', tip: 'Drag in an image|From Finder, Preview or Photos',
-      item: (o) => ({ kind: 'image', ...shown(o), url: shown(o).preview, title: o.name }) },
-    { id: 'file', tip: 'Drag in a file|PDFs, video, audio, anything in Finder',
-      item: (o) => ({ kind: 'file', path: o.name + '.mov', name: o.name + '.mov', title: o.name, ...shown(o), badge: 'VIDEO' }) },
-    { id: 'shot', tip: 'Take a screenshot|Drag over a region, or pick a window',
-      item: () => { const u = cropped(); return { kind: 'image', dataURL: u, preview: u, ar: DW * SHOT.w / (DH * SHOT.h), nat: Math.round(DW * SHOT.w), name: 'Screenshot.png', title: 'Screenshot' }; } },
-    { id: 'rec', tip: 'Record the screen|Draw the area, press Stop, get a GIF',
-      item: (o) => ({ kind: 'image', ...shown(o), url: shown(o).preview, name: 'Screen Recording.gif', title: 'Screen recording', badge: 'GIF' }) },
+    { id: 'image', item: (o) => ({ kind: 'image', ...shown(o), url: shown(o).preview, title: o.name }) },
+    { id: 'file', item: (o) => ({ kind: 'file', path: o.name + '.mov', name: o.name + '.mov', title: o.name, ...shown(o), badge: 'VIDEO' }) },
+    { id: 'shot', item: () => { const u = cropped(); return { kind: 'image', dataURL: u, preview: u, ar: DW * SHOT.w / (DH * SHOT.h), nat: Math.round(DW * SHOT.w), name: 'Screenshot.png', title: 'Screenshot' }; } },
+    { id: 'rec', item: (o) => ({ kind: 'image', ...shown(o), url: shown(o).preview, name: 'Screen Recording.gif', title: 'Screen recording', badge: 'GIF' }) },
   ].map((o) => {
     const g = document.createElementNS(NS, 'g'), line = document.createElementNS(NS, 'path');
     line.setAttribute('class', 'line'); g.append(line); $('threads').append(g);
     return Object.assign(o, { el: $('o-' + o.id), g, line, x: 0, y: 0, hx: 0, hy: 0, go: null });
   });
   const hint = (tip) => { const [name, ...more] = tip.split('|'); return `<b>${name}</b><span>${more.filter(Boolean).join(' · ')}</span>`; };
-  $('tips').innerHTML = THINGS.map((o) => `<p class="t-${o.id}">${hint(o.tip)}</p>`).join('');
   const dealt = Promise.all(THINGS.map(fresh));
   // where they are, new on every load: each has a shuffled list of places anywhere on the page (as fractions of it),
   // and takes the first that's free. The list is kept, so resizing the window doesn't reshuffle them
@@ -770,8 +746,6 @@ void main() {
     // where the arrows end: the drop area, or the open panel
     box = bare() ? new DOMRect(cx - place.dw / 2, cy - place.dh / 2, place.dw, place.dh) : new DOMRect(cx - panel.offsetWidth / 2, top, panel.offsetWidth, h);
     const clear = !!window.glow?.(!small && bare() ? box : null); for (const e of [stage, w.document.documentElement]) e.classList.toggle('glow', clear);
-    if (d.offsetHeight) { panel.style.setProperty('--dt', d.offsetTop + 'px'); panel.style.setProperty('--dh', d.offsetHeight + 'px'); }
-    if (bare()) Object.assign($('tips').style, { transform: `translate(${box.x + 1}px, ${box.y + 1}px)`, width: box.width - 2 + 'px', height: box.height - 2 + 'px' });
     const over = box.y - HEAD;                           // the space over the box, with the camel midway
     $('camel').style.transform = `translateY(${Math.round(HEAD + over / 2)}px)`; $('camel').classList.toggle('on', !small && over >= (bare() ? 90 : 60));
     for (const o of THINGS) { o.w = o.el.offsetWidth; o.h = o.el.offsetHeight; o.mid = 0; }
