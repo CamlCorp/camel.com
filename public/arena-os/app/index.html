@@ -780,6 +780,8 @@ const badgeFor = (name = '', type = '') => {
 };
 
 // `from`: where they were dropped, if they were; their pictures travel from there to their tiles
+// each thing carries how it got here (via), for the usage counts: stats.js
+const by = (via, items) => items.map((it) => it && { ...it, via });
 function addMedia(items, from) {
   const added = items.filter(Boolean);
   state.media.push(...added);
@@ -907,14 +909,14 @@ function drawMedia() {
 
 // ---------- text composer (drop area + grid tile) ----------
 
-function addText(text, refocus) {
+function addText(text, refocus, via = 'paste') {
   text = text.replace(/\s+$/, '');
   if (!text.trim()) return;
   const it = isURL(text) ? textItem(text) : { kind: 'text', text, title: '' };
   if (it.kind === 'image') it.badge = badgeFor(it.url.split('?')[0]);
   if (it.kind === 'link') it.badge = 'LINK';
   if (it.kind === 'text') it.badge = 'TEXT';
-  addMedia([it]);
+  addMedia(by(via, [it]));
   if (refocus) requestAnimationFrame(() => setComposer('bar', true));
 }
 
@@ -979,12 +981,12 @@ $('dropzone').onclick = (e) => {
      paste: () => setComposer('dz'), pick: () => pickFiles() })[b.dataset.act]();
 };
 // from the ⋯ / Dock menu: run one of the Desktop tools in the panel
-window.arena.onAct?.((act) => {
+window.arena.onAct?.((act, via) => {
   if (act === 'tour') return startTour();
   if (act === 'reveal') return reveal();   // the first capture went to a corner card instead
   if (editing) toggleEdit(false);
   if (state.view !== 'media') setView('media');
-  ({ record: () => record(), pick: () => pickFiles(),
+  ({ record: () => record(via), pick: () => pickFiles(),
      paste: () => setComposer($('dropzone').hidden ? 'mm' : 'dz', true) })[act]?.();
 });
 $('mm-region').onclick = () => screenshot('region');
@@ -1098,10 +1100,10 @@ $('navback').onclick = () => toggleEdit(false);
 async function useLink() {
   state.mode = 'link';
   const tab = state.tab || (await window.arena.frontTab());
-  if (tab) setItems([{ kind: 'link', url: tab.url, title: tab.title, auto: true }], 'link');
+  if (tab) setItems([{ kind: 'link', url: tab.url, title: tab.title, auto: true, via: 'page' }], 'link');
   else {
     const c = await window.arena.peekClipboard();
-    if (c && c.text && isURL(c.text)) setItems([{ kind: 'link', url: c.text.trim() }], 'link');
+    if (c && c.text && isURL(c.text)) setItems([{ kind: 'link', url: c.text.trim(), via: 'paste' }], 'link');
     else setItems([], 'link');
   }
   $('q').focus();
@@ -1111,8 +1113,8 @@ async function screenshot(mode) {
   const dataURL = await window.arena.screenshot(mode);
   if (!dataURL) return $('q').focus();
   const stamp = new Date().toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  if (state.view === 'media') { addMedia([{ kind: 'image', dataURL, preview: dataURL, title: `Screenshot ${stamp}` }]); return $('q').focus(); }
-  setItems([{ kind: 'image', dataURL, preview: dataURL, title: `Screenshot ${stamp}` }], mode);
+  if (state.view === 'media') { addMedia([{ kind: 'image', dataURL, preview: dataURL, title: `Screenshot ${stamp}`, via: 'button' }]); return $('q').focus(); }
+  setItems([{ kind: 'image', dataURL, preview: dataURL, title: `Screenshot ${stamp}`, via: 'button' }], mode);
   $('q').focus();
 }
 
@@ -1129,14 +1131,14 @@ window.arena.onRecordSaving((on) => {
   if (on && state.view !== 'media') setView('media');
   renderMedia();
 });
-async function record() {
-  const p = await window.arena.record();
+async function record(via = 'button') {
+  const p = await window.arena.record(via);
   if (!p) return $('q').focus();
   const stamp = new Date().toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   if (state.view !== 'media') setView('media');
   const gif = /\.gif$/i.test(p);
   addMedia([{ kind: gif ? 'image' : 'file', path: p, name: p.split('/').pop(), badge: gif ? 'GIF' : 'VIDEO',
-    title: `Screen Recording ${stamp}`, preview: await window.arena.preview(p) }]);
+    title: `Screen Recording ${stamp}`, preview: await window.arena.preview(p), via }]);
   $('q').focus();
 }
 
@@ -1170,31 +1172,31 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault(); depth = 0; document.body.classList.remove('dragging');
   if (!$('signin').hidden) return;
   const dt = e.dataTransfer, at = { x: e.clientX, y: e.clientY };
-  if (dt.files.length) return addMedia(await Promise.all([...dt.files].map(fileItem)), at);
+  if (dt.files.length) return addMedia(by('drag', await Promise.all([...dt.files].map(fileItem))), at);
   const html = dt.getData('text/html');
   const img = html && html.match(/<img[^>]+src="([^"]+)"/i);
-  if (img && isURL(img[1])) return addMedia([{ kind: 'image', url: img[1], preview: img[1], badge: badgeFor(img[1].split('?')[0]) }], at);
+  if (img && isURL(img[1])) return addMedia([{ kind: 'image', url: img[1], preview: img[1], badge: badgeFor(img[1].split('?')[0]), via: 'drag' }], at);
   const uri = dt.getData('text/uri-list').split('\n').find((l) => l && !l.startsWith('#'));
   const it = textItem(uri || dt.getData('text/plain'));
   if (!it) return;
-  if (it.kind === 'image') return addMedia([{ ...it, badge: badgeFor(it.url.split('?')[0]) }], at);
-  if (state.view === 'media') return addText(uri || dt.getData('text/plain'));
-  addItems([it]); setView('link');
+  if (it.kind === 'image') return addMedia([{ ...it, badge: badgeFor(it.url.split('?')[0]), via: 'drag' }], at);
+  if (state.view === 'media') return addText(uri || dt.getData('text/plain'), false, 'drag');
+  addItems(by('drag', [it])); setView('link');
 });
 
 window.addEventListener('paste', async (e) => {
   if (e.defaultPrevented || !$('signin').hidden) return;
   const files = [...e.clipboardData.files];
-  if (files.length) { e.preventDefault(); return addMedia(await Promise.all(files.map(fileItem))); }
+  if (files.length) { e.preventDefault(); return addMedia(by('paste', await Promise.all(files.map(fileItem)))); }
   const text = e.clipboardData.getData('text/plain');
   const content = isURL(text) || text.includes('\n') || text.length > 60;
   if (e.target.matches('input, textarea') && !(e.target.id === 'q' && content)) return;
   e.preventDefault();
   const it = textItem(text);
   if (!it) return;
-  if (it.kind === 'image') return addMedia([{ ...it, badge: badgeFor(it.url.split('?')[0]) }]);
+  if (it.kind === 'image') return addMedia([{ ...it, badge: badgeFor(it.url.split('?')[0]), via: 'paste' }]);
   if (state.view === 'media') return addText(text);
-  addItems([it]); setView('link');
+  addItems(by('paste', [it])); setView('link');
 });
 
 const pathItem = async (path) => ({
@@ -1203,10 +1205,10 @@ const pathItem = async (path) => ({
 async function pickFiles() {
   if (!window.arena.pickFiles) return $('filepick').click();   // on the website
   const paths = await window.arena.pickFiles();
-  if (paths.length) addMedia(await Promise.all(paths.map(pathItem)));
+  if (paths.length) addMedia(by('picker', await Promise.all(paths.map(pathItem))));
 }
 $('filepick').onchange = async (e) => {
-  addMedia(await Promise.all([...e.target.files].map(fileItem)));
+  addMedia(by('picker', await Promise.all([...e.target.files].map(fileItem))));
   e.target.value = '';
 };
 
@@ -1491,9 +1493,9 @@ function goTour(i) {
   $('tourback').disabled = tour === 0;
   hideTip();
 }
-function endTour() { if (tour >= 0) { goTour(-1); window.arena.intro('small'); } }
-$('tourskip').onclick = () => reveal();
-const nextTool = () => (tour + 1 < TOUR.length ? goTour(tour + 1) : reveal());
+function endTour(how = 'used') { if (tour >= 0) { window.arena.tour(how, TOUR[tour]); goTour(-1); window.arena.intro('small'); } }
+$('tourskip').onclick = () => reveal('skipped');
+const nextTool = () => (tour + 1 < TOUR.length ? goTour(tour + 1) : reveal('finished'));
 $('tournext').onclick = nextTool;
 $('tourback').onclick = () => goTour(tour - 1);
 
@@ -1507,8 +1509,8 @@ function shrink() {
   if (state.view !== 'media') setView('media');
   window.arena.glide(Math.ceil(topHeight() + 10));
 }
-async function reveal() {
-  endTour();
+async function reveal(how) {
+  endTour(how);
   if (!small) return;
   small = false; window.arena.intro('done');
   await null;   // let whoever called finish drawing what was added
@@ -1641,12 +1643,12 @@ window.arena.onOpened(async (p) => {
   if (inSignin()) return;
   if (p.shot) {
     const stamp = new Date().toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    addMedia([{ kind: 'image', dataURL: p.shot, preview: p.shot, title: `Screenshot ${stamp}` }]);
+    addMedia([{ kind: 'image', dataURL: p.shot, preview: p.shot, title: `Screenshot ${stamp}`, via: p.via }]);
   }
-  if (p.paths) addMedia(await Promise.all(p.paths.map(pathItem)));
+  if (p.paths) addMedia(by(p.via, await Promise.all(p.paths.map(pathItem))));
   if (p.text) {
     const it = textItem(p.text);
-    if (it?.kind === 'image') addMedia([it]); else if (it) { addItems([it]); setView('link'); }
+    if (it?.kind === 'image') addMedia(by(p.via, [it])); else if (it) { addItems(by(p.via, [it])); setView('link'); }
   }
   $('q').focus();
 });
@@ -1654,7 +1656,7 @@ window.arena.onSource(async (tab) => {
   await ready;
   state.tab = tab;
   // Only fill from the browser if nothing was dropped/pasted/captured meanwhile.
-  if (state.mode === 'link' && !state.items.length && tab) setItems([{ kind: 'link', url: tab.url, title: tab.title, auto: true }], 'link');
+  if (state.mode === 'link' && !state.items.length && tab) setItems([{ kind: 'link', url: tab.url, title: tab.title, auto: true, via: 'page' }], 'link');
 });
 window.arena.onClosed(() => { state.busy = false; leaveDone(); });
 window.arena.onCollapse?.(() => document.documentElement.classList.add('shut'));
