@@ -11,7 +11,6 @@
   let mq; try { mq = window.top.matchMedia('(prefers-color-scheme: dark)'); } catch { mq = matchMedia('(prefers-color-scheme: dark)'); }
   const sys = () => (mq.matches ? 'dark' : 'light');
   const read = () => {
-    try { const t = window.top.pageTheme?.(); if (t) return t; } catch { /* framed by another site */ }   // the page has one of its own, for its frames too
     try {
       const saved = localStorage.getItem(KEY); if (!saved) return 'system';
       const [t, under] = saved.split('@');

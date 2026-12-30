@@ -105,7 +105,7 @@
   #menubar, #dock { display: none; }
   .mac body { display: flow-root; }
   .mac #stage { --in: 20px; margin: var(--in); height: calc(100dvh - 2 * var(--in)); border-radius: 16px; outline: 1px solid var(--edge); background: var(--bg); }
-  @media (prefers-color-scheme: dark) { html.mac, .mac body { background: #0d0d0d; } }   /* behind the screen */
+  html.mac, .mac body { background: #fff; } .mac #stage { outline-color: #dddddf; } @media (prefers-color-scheme: dark) { html.mac, .mac body { background: #0d0d0d; } .mac #stage { outline-color: var(--edge); } }   /* behind the screen: white too in light mode, only just off it in dark */
   .mac #menubar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; height: 30px; padding: 0 16px 0 18px; display: flex; align-items: center; justify-content: space-between; pointer-events: none;
     background: var(--bar); font: 500 13px/16px -apple-system, BlinkMacSystemFont, Arial, sans-serif; white-space: nowrap; }
   #menubar div { display: flex; align-items: center; gap: 20px; } #menubar div + div { gap: 14px; } #menubar b { font-weight: 700; } #menubar :is(img, svg) { display: block; }
@@ -291,12 +291,8 @@
 </style>
 <script src="theme.js?v=2"></script>
 <script>
-  // no switch here: the desktop is always dark, its glass being made for black; a phone's page follows the phone. Any saved Light / Dark choice is cleared
-  (() => {
-    const phone = matchMedia('(max-width: 827px), (max-height: 500px) and (pointer: coarse)');
-    window.pageTheme = () => (phone.matches ? null : 'dark');
-    siteTheme.set('system'); siteTheme.apply(); phone.addEventListener('change', () => siteTheme.apply());
-  })();
+  // no switch here: light or dark, as the Mac or phone is. Any saved Light / Dark choice is cleared
+  siteTheme.set('system');
 </script>
 </head>
 <body>
@@ -433,7 +429,7 @@ void main() {
         if (!iw || !W) return; const calm = still.matches, t = calm ? .5 : Math.min(1, (runs[0]?.currentTime ?? 0) / STAY), k = Math.max(W / iw, F / ih) * v.zoom, s = 1.06 + .1 * t;
         const step = Math.min(.1, (now - last) / 1000); last = now; touch.on += (touch.to - touch.on) * (1 - Math.exp(-step * 9));
         let a = calm ? -2.1 : -2.1 + .55 * Math.sin(now / 3100); if (touch.on > .01) a += Math.atan2(Math.sin(Math.atan2(touch.y - H * .32, touch.x - W / 2) - a), Math.cos(Math.atan2(touch.y - H * .32, touch.x - W / 2) - a)) * touch.on * .8;
-        g.uniform2f(U.R, W, H); g.uniform1f(U.D, D); g.uniform1f(U.F, F); g.uniform1f(U.A, dark.matches || !phone.matches ? 0 : 1); g.uniform2f(U.C, iw * k, ih * k); g.uniform1f(U.T, 1 / (k * s)); g.uniform2f(U.L, Math.cos(a), Math.sin(a));
+        g.uniform2f(U.R, W, H); g.uniform1f(U.D, D); g.uniform1f(U.F, F); g.uniform1f(U.A, dark.matches ? 0 : 1); g.uniform2f(U.C, iw * k, ih * k); g.uniform1f(U.T, 1 / (k * s)); g.uniform2f(U.L, Math.cos(a), Math.sin(a));
         g.uniform3f(U.M, s, way * (2 * t - 1) * .01 * W, calm ? 1 : Math.min(ease(t / .17), ease((1 - t) / .15))); g.uniform3f(U.P, touch.x, touch.y, touch.on); g.drawArrays(g.TRIANGLES, 0, 3);
       }
       let sharp = 2.5, slow = 0, then = 0;
