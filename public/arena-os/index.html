@@ -247,23 +247,18 @@
     .mac #stage > :not(#phone, #menubar, #dock) { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; } .mac #stage .obj * { visibility: hidden !important; }
     .mac #dock { bottom: 14px; } .mac #dock .tip { display: none; } .mac #dock > *, .mac #dock > :is(:hover, :focus-visible) .ic, .mac #dock > :has(+ :hover) .ic, .mac #dock > :hover + * .ic { --s: 50px; }
     .mac #phone { position: absolute; inset: 0; z-index: 2; padding: 58px 28px 104px; display: flex; flex-direction: column; gap: 32px; }
-    #plate { position: absolute; left: 0; right: 0; top: 0; height: 470px; overflow: hidden; pointer-events: none; } #plate, #bend { -webkit-mask: linear-gradient(#000 55%, #0000); mask: linear-gradient(#000 55%, #0000); }
+    #plate { position: absolute; left: 0; right: 0; top: 0; height: 470px; overflow: hidden; pointer-events: none; } #plate { -webkit-mask: linear-gradient(#000 55%, #0000); mask: linear-gradient(#000 55%, #0000); }
     #phone .slide { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; will-change: transform, opacity; }
     #glass { position: relative; flex: none; align-self: center; width: var(--sq); height: var(--sq); border: 1px dashed var(--dash); border-radius: 2px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; color: var(--fg);
-      background: #ffffff0d; -webkit-backdrop-filter: blur(9px) saturate(1.2) brightness(.6); backdrop-filter: blur(9px) saturate(1.2) brightness(.6); }
-    /* the bend at the glass's edge: the same picture again, larger, seen only along the sides */
-    #rim { position: absolute; inset: 0; --m: #000, #0000 26px calc(100% - 26px), #000; -webkit-mask: linear-gradient(90deg, var(--m)), linear-gradient(var(--m)); mask: linear-gradient(90deg, var(--m)), linear-gradient(var(--m)); }
-    #bend { position: absolute; transform: scale(1.22); overflow: hidden; } #bend .slide { filter: blur(9px) saturate(1.2) brightness(.62); }
-    #glass::after { content: ''; position: absolute; inset: 0; border-radius: 1px; box-shadow: inset 0 0 14px #ffffff1f, inset 0 1px #ffffff1f; }
+      background: var(--bar); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); }   /* the menu bar's */
     #glass p { position: absolute; left: 10px; right: 10px; top: 25%; transform: translateY(-50%); text-align: center; font-size: 18px; line-height: 24px; } #glass p ~ p { top: 75%; font-size: 13px; line-height: 18px; text-wrap: balance; }
-    @media (prefers-color-scheme: light) { #glass { background: #ffffff8c; -webkit-backdrop-filter: blur(9px) saturate(1.2); backdrop-filter: blur(9px) saturate(1.2); } #rim { opacity: .4; } #bend .slide { filter: blur(9px) saturate(1.2); } }
     /* its tools: touched (or pointed at), one lights up and the words are about it, as in the app */
     #tools { position: relative; display: flex; justify-content: space-between; width: min(260px, 100% - 12px); }
     #tools button { flex: 0 1 44px; height: 44px; border-radius: 2px; display: grid; place-items: center; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; } #tools button { transition: background .3s; } #tools .now { transition: none; } #tools .on:not(.now) { background: var(--on); } #tools :focus-visible { outline: 2px solid #6f7bff; }
     #glass svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; } #glass svg .f { fill: currentColor; stroke: none; }
     /* where it can be drawn (WebGL): the picture and the glass over it are #lens's, and #glass is only its words and dashes */
     #lens { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    .gl #lens { display: block; } .gl :is(#plate, #rim) { visibility: hidden; } .gl #glass { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; } .gl #glass::after { display: none; }
+    .gl #lens { display: block; } .gl #plate { visibility: hidden; } .gl #glass { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     .gl #glass { text-shadow: 0 0 10px var(--halo), 0 1px 2px var(--halo); }
     #ways { position: relative; align-self: center; width: min(100%, 420px); display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     #ways > * { height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--quiet); color: var(--fg); font-size: 14px; font-weight: bold; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -315,7 +310,7 @@
   <section id="phone" aria-label="Get arenaOS on your Mac">
     <div id="plate" aria-hidden="true"><img class="slide" alt=""></div>
     <canvas id="lens" aria-hidden="true"></canvas>
-    <div id="glass"><div id="rim" aria-hidden="true"><div id="bend"><img class="slide" alt=""></div></div>
+    <div id="glass">
       <p aria-live="polite">Drag into Are.na</p>
       <div id="tools"><button aria-label="Capture a region" data-say="Drag to screenshot part of the screen · ⌘⇧6"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M11 4h2M11 20h2M4 11v2M20 11v2"/></svg></button><button aria-label="Record the screen" data-say="Drag the area, then press Stop · ⌘⇧7"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle class="f" cx="12" cy="12" r="3.4"/></svg></button><button aria-label="Capture a window" data-say="Click any window to screenshot it · ⌘⇧8"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.5 5h-5L8 7H5a1.5 1.5 0 0 0-1.5 1.5v8.5A1.5 1.5 0 0 0 5 18.5h14a1.5 1.5 0 0 0 1.5-1.5V8.5A1.5 1.5 0 0 0 19 7h-3z"/><circle cx="12" cy="12.5" r="3"/></svg></button><button aria-label="Choose files" data-say="Pick them here, or drag them in · ⌘⇧9"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.5 7.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button><button aria-label="Paste text" data-say="Add copied text as its own block · ⌘V"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="4.5" width="12" height="16" rx="1.5"/><path d="M9.5 4.5V3.5h5v1M9 11h6M9 14.5h4"/></svg></button></div>
       <p>Files, screenshots, recordings</p></div>
@@ -379,57 +374,47 @@
       const t = document.timeline.currentTime;
       runs = [...slides].flatMap((s) => [s.animate({ opacity: [0, 1, 1, 0], offset: [0, .17, .85, 1], easing: 'ease-in-out' }, { duration: STAY, fill: 'both' }),
         s.animate({ transform: [`scale(1.06) translateX(${-d}%)`, `scale(1.16) translateX(${d}%)`] }, { duration: STAY, fill: 'both' })]);
-      for (const a of runs) { a.startTime = t; if (wait) a.pause(); }         // the glass's copy exactly with the picture
+      for (const a of runs) { a.startTime = t; if (wait) a.pause(); }
       runs[0].onfinish = () => { if (on !== me) return; const old = runs; setTimeout(() => { if (on !== me) return; next(me).then(() => old.forEach((a) => a.cancel())); }, 250); };   // a moment of dark
     }
-    function fit() {                                                          // the plate runs down behind the buttons, and the glass's copy lies exactly over it
-      const g = $('glass'), wide = innerWidth > innerHeight && innerHeight <= 500, h = wide ? $('phone').clientHeight : g.offsetTop + g.offsetHeight + 122, b = $('bend').style;
-      $('plate').style.height = h + 'px'; Object.assign(b, { left: -g.offsetLeft - 1 + 'px', top: -g.offsetTop - 1 + 'px', width: $('phone').clientWidth + 'px', height: h + 'px',
-        transformOrigin: `${g.offsetLeft + g.offsetWidth / 2}px ${g.offsetTop + g.offsetHeight / 2}px` }); glass?.fit();
+    function fit() {                                                          // the plate runs down behind the buttons
+      const g = $('glass'), wide = innerWidth > innerHeight && innerHeight <= 500, h = wide ? $('phone').clientHeight : g.offsetTop + g.offsetHeight + 122; $('plate').style.height = h + 'px'; glass?.fit();
     }
-    // ---------- liquid glass ----------
-    // Draws the picture and, over it, the box as clear glass with rounded edges: it bends what's behind it (most at the rim),
-    // frosts and dims it, and catches a faint light that wanders and leans to the finger. Without WebGL 2 the plain blur above stays.
+    // ---------- glass ----------
+    // Draws the picture and, over it, the box as the menu bar's glass: the same blur, colour and tint. Under a finger it glows.
+    // Without WebGL 2 the plain blur above stays.
     let glass = null, way = 1; const touch = { x: 0, y: 0, on: 0, to: 0 };
     function lens(v) {
       const cv = v.cv, g = cv.getContext('webgl2', { alpha: false, antialias: false }); if (!g) return null;
       const FRAG = `#version 300 es
 precision highp float; out vec4 o;
-uniform vec2 R, C, L; uniform float D, T, F, A; uniform sampler2D I; uniform vec3 M, P, G; uniform vec4 B, K; uniform vec2 Z;
+uniform vec2 R, C; uniform float D, T, F, A, Z; uniform sampler2D I; uniform vec3 M, P; uniform vec4 B;
 // the picture at a point (in page pixels), drifting; it runs F down, melting into the page (black, or white in light mode: A) behind the buttons
-vec3 pic(vec2 p, float lod) { float f = Z.x > 0. ? 1. : 1. - smoothstep(F * .58, F, p.y); return mix(vec3(A), textureLod(I, (p - vec2(R.x, F) * .5 - vec2(M.y, 0.)) / M.x / C + .5, lod).rgb, f * M.z); }
-vec3 soft(vec2 p, float r) { float l = max(0., log2(r * T * .8)); vec3 c = pic(p, l) * 1.5; for (int i = 0; i < 14; i++) { float a = float(i) * 2.39996; c += pic(p + r * 1.25 * sqrt((float(i) + .5) / 14.) * vec2(cos(a), sin(a)), l); } return c / 15.5; }
+vec3 pic(vec2 p, float lod) { float f = Z > 0. ? 1. : 1. - smoothstep(F * .58, F, p.y); return mix(vec3(A), textureLod(I, (p - vec2(R.x, F) * .5 - vec2(M.y, 0.)) / M.x / C + .5, lod).rgb, f * M.z); }
+// blurred as CSS blur(r) does: points spread as a Gaussian, each already softened to fill the gaps between them
+vec3 soft(vec2 p, float r) { float l = max(0., log2(r * T * .6)); vec3 c = vec3(0.); for (int i = 0; i < 32; i++) { float a = float(i) * 2.39996; c += pic(p + r * sqrt(-1.8 * log(1. - (float(i) + .5) / 32.)) * vec2(cos(a), sin(a)), l); } return c / 32.; }
 float box(vec2 q, vec2 h, float r) { vec2 d = abs(q) - h + r; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - r; }
 void main() {
   vec2 p = vec2(gl_FragCoord.x, R.y * D - gl_FragCoord.y) / D; vec3 col = pic(p, max(0., log2(T / D)));
-  vec2 q = p - B.xy, h = B.zw; float s = box(q, h, G.x);
-  if (Z.x > 0.) { vec2 w = max(abs(q) - h, 0.) / Z.x; float k = clamp(1. - pow(pow(w.x, 6.) + pow(w.y, 6.), 1. / 6.), 0., 1.); col = mix(vec3(A), col, k * k * (3. - 2. * k) * Z.y); }        // on a desktop only a glow round the box: how far, how strong. Its corners are the box's, nearly square
-  float out1 = clamp(.5 + s * D, 0., 1.); col *= 1. - .10 * out1 * exp(-max(box(q - vec2(0., 5.), h, G.x), 0.) / 8.);        // its shadow
+  vec2 q = p - B.xy, h = B.zw; float s = box(q, h, 2.);
+  if (Z > 0.) { vec2 w = max(abs(q) - h, 0.) / Z; float k = clamp(1. - pow(pow(w.x, 4.) + pow(w.y, 4.), .25), 0., 1.); col = mix(vec3(A), col, mix(pow(k, 1.8), k * k * (3. - 2. * k), A)); }        // on a desktop only so far round the box, melting into the page all the way: sooner on black, where light carries further
+  float out1 = clamp(.5 + s * D, 0., 1.); col *= 1. - .10 * out1 * exp(-max(box(q - vec2(0., 5.), h, 2.), 0.) / 8.);        // its shadow
   if (s > 1.) { o = vec4(col, 1.); return; }
-  // clear edges: flat inside, steep at the rim. Across and down are bent apart from each other, so the corners stay square, with no crease where they meet
-  vec2 k = 1. - clamp((h - abs(q)) / G.y, 0., 1.), push = sign(q) * G.z * (1. - sqrt(max(vec2(0.), 1. - k * k))), n = sign(q) * k / max(length(k), 1e-4); float u = 1. - (1. - k.x) * (1. - k.y);
-  vec2 a = p - push; float b = K.x;
-  vec3 c = vec3(soft(a + push * .03, b).r, soft(a, b).g, soft(a - push * .03, b).b);
-  float l = dot(c, vec3(.2126, .7152, .0722)); vec3 v = max(mix(vec3(l), c, 1.22), 0.); c = v * mix(.95, K.y, smoothstep(.1, .55, l)) * (1. - .32 * smoothstep(.45, .95, l)) + .006;   // richer, and dimmed so words read: only what's bright, or a dark picture goes muddy
-  c = mix(c, mix(vec3(1.), v, .4), A);                                                                                    // in light mode, pale instead: dark words read on it
-  float f = dot(n, L), hit = pow(max(f, 0.), 3.) + .65 * pow(max(-f, 0.), 3.), line = exp(-pow((-s - 1.) / 1., 2.));
-  c *= 1. - .10 * u * u * u * (1. - hit);  c += u * u * (.05 + .22 * hit) * K.z * mix(vec3(1.), min(c * 3., 1.), .7);                                            // the rim's thickness, and light in it
-  c += line * (.10 + .85 * hit) * K.w;
-  c += P.z * vec3(.08) * exp(-dot(p - P.xy, p - P.xy) / 5200.) + P.z * line * .2 * exp(-dot(p - P.xy, p - P.xy) / 9000.);        // under a finger it glows
+  vec3 c = soft(p, 14.); c = clamp(mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.6), 0., 1.); c = mix(c, vec3(A), mix(.4, .55, A));        // #menubar's: blur(14px) saturate(1.6), under --bar
+  float line = exp(-pow(-s - 1., 2.)), d = dot(p - P.xy, p - P.xy); c += P.z * (.08 * exp(-d / 5200.) + line * .2 * exp(-d / 9000.));        // under a finger it glows
   col = mix(col, c, clamp(.5 - s * D, 0., 1.));
   o = vec4(col, 1.);
 }`;
       const sh = (k, t) => { const x = g.createShader(k); g.shaderSource(x, t); g.compileShader(x); if (!g.getShaderParameter(x, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(x)); return x; };
       const pr = g.createProgram(); g.attachShader(pr, sh(g.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }')); g.attachShader(pr, sh(g.FRAGMENT_SHADER, FRAG)); g.linkProgram(pr); g.useProgram(pr); g.bindVertexArray(g.createVertexArray());
-      const U = Object.fromEntries(['R', 'C', 'L', 'D', 'T', 'F', 'A', 'I', 'M', 'P', 'B', 'G', 'K', 'Z'].map((n) => [n, g.getUniformLocation(pr, n)]));
+      const U = Object.fromEntries(['R', 'C', 'D', 'T', 'F', 'A', 'I', 'M', 'P', 'B', 'Z'].map((n) => [n, g.getUniformLocation(pr, n)]));
       g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR); for (const k of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, k, g.MIRRORED_REPEAT);
       let W = 0, H = 0, F = 1, D = 1, iw = 0, ih = 0, raf = 0, last = 0;
       const ease = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
       function draw(now = performance.now()) {
         if (!iw || !W) return; const calm = still.matches, t = calm ? .5 : Math.min(1, (runs[0]?.currentTime ?? 0) / STAY), k = Math.max(W / iw, F / ih) * v.zoom, s = 1.06 + .1 * t;
         const step = Math.min(.1, (now - last) / 1000); last = now; touch.on += (touch.to - touch.on) * (1 - Math.exp(-step * 9));
-        let a = calm ? -2.1 : -2.1 + .55 * Math.sin(now / 3100); if (touch.on > .01) a += Math.atan2(Math.sin(Math.atan2(touch.y - H * .32, touch.x - W / 2) - a), Math.cos(Math.atan2(touch.y - H * .32, touch.x - W / 2) - a)) * touch.on * .8;
-        g.uniform2f(U.R, W, H); g.uniform1f(U.D, D); g.uniform1f(U.F, F); g.uniform1f(U.A, dark.matches ? 0 : 1); g.uniform2f(U.C, iw * k, ih * k); g.uniform1f(U.T, 1 / (k * s)); g.uniform2f(U.L, Math.cos(a), Math.sin(a));
+        g.uniform2f(U.R, W, H); g.uniform1f(U.D, D); g.uniform1f(U.F, F); g.uniform1f(U.A, dark.matches ? 0 : 1); g.uniform2f(U.C, iw * k, ih * k); g.uniform1f(U.T, 1 / (k * s));
         g.uniform3f(U.M, s, way * (2 * t - 1) * .01 * W, calm ? 1 : Math.min(ease(t / .17), ease((1 - t) / .15))); g.uniform3f(U.P, touch.x, touch.y, touch.on); g.drawArrays(g.TRIANGLES, 0, 3);
       }
       let sharp = 2.5, slow = 0, then = 0;
@@ -438,9 +423,7 @@ void main() {
         picture(img) { iw = img.naturalWidth; ih = img.naturalHeight; g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img); g.generateMipmap(g.TEXTURE_2D); draw(); },
         fit() {
           const at = v.at(); if (!at) return; [W, H, F] = at; D = Math.min(sharp, devicePixelRatio || 1); cv.width = Math.round(W * D); cv.height = Math.round(H * D); g.viewport(0, 0, cv.width, cv.height);
-          g.uniform4f(U.B, ...at.slice(3)); g.uniform2f(U.Z, ...v.glow);
-          g.uniform3f(U.G, 2, 28, 20);            // corner, how wide its edge is, how far that bends
-          g.uniform4f(U.K, 10, .6, .3, .05);    // frost, dimming, shine, a bright line (faint: the dashes are its line)
+          g.uniform4f(U.B, ...at.slice(3)); g.uniform1f(U.Z, v.glow);
           draw();
         },
         run(yes) { cancelAnimationFrame(raf); raf = 0; if (yes && !still.matches) raf = requestAnimationFrame(loop); },
@@ -452,9 +435,9 @@ void main() {
     for (const k of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) $('stage').addEventListener(k, (e) => phone.matches && press(e), { passive: true });
     // where each page's glass is: [canvas width, height, how far down the picture runs, then the box's middle and half its size]
     const PAD = 64, BOTH = {
-      phone: { cv: $('lens'), zoom: 1, glow: [0, 0], lost: () => $('phone').classList.remove('gl'),
+      phone: { cv: $('lens'), zoom: 1, glow: 0, lost: () => $('phone').classList.remove('gl'),
         at: () => { const o = $('phone').getBoundingClientRect(), b = $('glass').getBoundingClientRect(); return [o.width, o.height, $('plate').offsetHeight, b.x - o.x + b.width / 2, b.y - o.y + b.height / 2, b.width / 2, b.height / 2]; } },
-      desk: { cv: $('glow'), zoom: 1.9, glow: [40, .42], lost: () => window.place?.(), box: null,
+      desk: { cv: $('glow'), zoom: 1, glow: 46, lost: () => window.place?.(), box: null,
         at() { const b = this.box; return b && [b.width + 2 * PAD, b.height + 2 * PAD, b.height + 2 * PAD, b.width / 2 + PAD, b.height / 2 + PAD, b.width / 2, b.height / 2]; } },
     };
     // the desktop's place() says where its empty box is, or null while the panel is open, when the pictures wait. Answers whether there's glass
