@@ -505,7 +505,7 @@ void main() {
   if (!['localhost', '127.0.0.1'].includes(location.hostname))
     fetch('https://api.github.com/repos/CamlCorp/arenaOS/releases/latest').then((r) => r.json()).then(({ assets }) => {
       const url = assets.find((a) => /^arenaOS-[\d.]+\.dmg$/.test(a.name))?.browser_download_url;
-      if (url) for (const d of [document, document.getElementById('panel').contentDocument]) for (const a of d?.querySelectorAll('a[href$=".dmg"]') || []) a.href = url;
+      if (url) for (const d of [document, document.getElementById('panel').contentDocument]) for (const a of d?.querySelectorAll('a[href$=".dmg"]') || []) a.href = a.matches('.intel') ? url.replace(/\.dmg$/, '-x64.dmg') : url;
     }).catch(() => {});
 </script>
 <script src="wallpapers.js"></script>
