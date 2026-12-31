@@ -78,7 +78,7 @@
   #camel img { display: block; width: 100%; height: 100%; image-rendering: pixelated; opacity: .05; }   /* the menu bar's grey (--bar) */
   @media (prefers-color-scheme: dark) { #camel img { filter: invert(1); opacity: .102; } }
   #camel:focus-visible { outline: 2px solid #6f7bff; outline-offset: 4px; }
-  .ready:not(.capturing) #camel.on { visibility: visible; } .moves:not(.bare) #camel { transition: transform .5s cubic-bezier(.2,.8,.2,1); }   /* along with the panel */
+  .ready #camel.on { visibility: visible; } .moves:not(.bare) #camel { transition: transform .5s cubic-bezier(.2,.8,.2,1); }   /* along with the panel */
   #panel { position: absolute; left: 0; right: 0; top: 0; width: min(350px, 100% - 16px); height: 694px; margin: 0 auto; border: 0; border-radius: 10px; z-index: 2;
            background: var(--bg); visibility: hidden; box-shadow: 0 0 0 1px transparent; }
   .ready #panel { visibility: visible; } .bare #panel { clip-path: inset(46px 0 0); }   /* its header is unseen then: it mustn't cover the camel */
@@ -91,9 +91,8 @@
   .open #edge { box-shadow: 0 0 0 1px var(--edge); }
   /* the empty box is glass over a picture, as on a phone: #glow draws both, and a little of the picture's light round the box. The panel over it is clear then, but for its words and dashes */
   #glow { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .35s; } .ready.glow:not(.over) #glow { opacity: 1; } .over #glow { transition: opacity .2s ease-out; }   /* .over: something is being dragged in, so it goes at once */
-  .capturing #glow { opacity: 0 !important; transition: none; }
   .glow #panel { background: none; transition: opacity .15s; }
-  .capturing :is(#panel, #edge) { opacity: 0; pointer-events: none; }
+  .capturing #panel { pointer-events: none; }   /* it stays in view, and in the picture, but waits */
 
   #threads { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
   /* the page as a Mac's desktop, a rounded screen with a menu bar and a Dock (html.mac) */
@@ -193,8 +192,10 @@
   footer :focus-visible { outline: 2px solid #6f7bff; outline-offset: 2px; }
 
   /* ---------- capturing this page, as macOS does the screen ---------- */
-  #cap { position: fixed; inset: 0; z-index: 20; cursor: url(ui/cursor-crosshair.png) 16 16, crosshair; touch-action: none; }
-  #cap.window { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='26'%3E%3Cpath d='M11 3h10l2 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5z' stroke='%23fff' stroke-width='1.6'/%3E%3Ccircle cx='16' cy='14.5' r='5' stroke='%23fff' stroke-width='1.6'/%3E%3C/svg%3E") 16 13, pointer; }
+  #cap { position: fixed; inset: 0; z-index: 20; cursor: none; touch-action: none; }
+  /* its pointer, drawn here for the numbers beside it: #arrow's 0,0 is the very point */
+  #arrow { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; visibility: hidden; will-change: transform; font: 9px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  #cap.window #arrow { filter: drop-shadow(0 1px 1px #00000073); }
   #cap i { position: absolute; display: none; }
   #cap.region i { background: #8080804d; box-shadow: 0 0 0 1px #ffffffb3, 0 0 0 2px #0000004d; }
   #cap.window i { background: #4a86ff66; }
@@ -401,6 +402,7 @@ void main() {
       let sharp = 2.5, slow = 0, then = 0;
       const loop = (now) => { raf = requestAnimationFrame(loop); const d = now - then; then = now; slow = d > 24 && d < 200 ? slow + 1 : Math.max(0, slow - 1); if (slow > 40 && sharp > 1.25) { sharp -= .5; slow = 0; me.fit(); } draw(now); };   // too much for this phone: a little less sharp
       const me = {
+        draw,
         picture(img) { iw = img.naturalWidth; ih = img.naturalHeight; g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img); g.generateMipmap(g.TEXTURE_2D); draw(); },
         fit() {
           const at = v.at(); if (!at) return; [W, H, F] = at; D = Math.min(sharp, devicePixelRatio || 1); cv.width = Math.round(W * D); cv.height = Math.round(H * D); g.viewport(0, 0, cv.width, cv.height);
@@ -432,6 +434,7 @@ void main() {
       wait = !b; for (const a of runs) if (a.playState !== 'finished') wait ? a.pause() : a.play(); glass.run(!wait);
       return !!b;
     };
+    window.glowNow = () => { if (phone.matches || wait || !glass) return null; glass.draw(); return BOTH.desk.cv; };   // drawn afresh: its pixels last only until the script ends
     const turn = () => {
       const v = phone.matches ? BOTH.phone : BOTH.desk; glass?.run(false); wait = false;
       if (!('made' in v)) { try { v.made = lens(v); } catch (e) { console.warn(e); v.made = null; } }
@@ -959,33 +962,41 @@ void main() {
 
   // ---------- drawing this page to a picture (a browser can't photograph itself) ----------
   function paint(c, el) {                                // boxes, pictures, svg and text, where the page has them
-    const cs = getComputedStyle(el), r = el.getBoundingClientRect();
-    if (cs.visibility === 'hidden' || cs.opacity === '0' || !r.width) return;
+    const look = (e, p) => e.ownerDocument.defaultView.getComputedStyle(e, p), cs = look(el), r = el.getBoundingClientRect();
+    if (cs.visibility === 'hidden' || cs.opacity === '0') return;
     c.save(); c.globalAlpha *= cs.opacity;
+    if (!r.width) { for (const n of el.children) paint(c, n); c.restore(); return; }   // no size of its own, but what's in it may have
     const rr = () => { c.beginPath(); c.roundRect(r.x, r.y, r.width, r.height, parseFloat(cs.borderRadius) || 0); };
-    if (cs.display !== 'inline' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') {
-      const g = cs.backgroundImage.startsWith('linear-gradient') && cs.backgroundImage.match(/rgba?\([^)]+\)/g), f = g && c.createLinearGradient(0, r.y, 0, r.bottom);   // top to bottom, evenly spaced: all this page has
+    if (cs.display !== 'inline' && (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage.startsWith('linear-gradient'))) {
+      const g = cs.backgroundImage.startsWith('linear-gradient') && cs.backgroundImage.split('linear-gradient').at(-1).match(/rgba?\([^)]+\)/g), f = g && c.createLinearGradient(0, r.y, 0, r.bottom);   // top to bottom, evenly spaced: all this page has, but for a sheen over one
       if (f) g.forEach((x, i) => f.addColorStop(i / (g.length - 1), x));
       rr(); c.fillStyle = f || cs.backgroundColor; c.fill();
     }
     if (cs.borderStyle.includes('solid')) for (const [n, x, y, bw, bh] of [['Top', r.x, r.y, r.width, 1], ['Bottom', r.x, r.bottom - 1, r.width, 1], ['Left', r.x, r.y, 1, r.height], ['Right', r.right - 1, r.y, 1, r.height]])
       if (parseFloat(cs[`border${n}Width`])) { c.fillStyle = cs[`border${n}Color`]; c.fillRect(x, y, bw, bh); }
+    if (cs.borderStyle === 'dashed') { c.strokeStyle = cs.borderColor; c.lineWidth = 1; c.setLineDash([3, 2]); c.strokeRect(r.x + .5, r.y + .5, r.width - 1, r.height - 1); c.setLineDash([]); }
     if (cs.overflow === 'hidden') { rr(); c.clip(); }
     if (el.className === 'sel') {                        // the region: dim what's outside it (its parent clips)
       c.beginPath(); c.rect(r.x - 400, r.y - 400, r.width + 800, r.height + 800); c.rect(r.x, r.y, r.width, r.height); c.fillStyle = '#00000080'; c.fill('evenodd');
       c.strokeStyle = '#ffffffd9'; c.lineWidth = 1; c.strokeRect(r.x - .5, r.y - .5, r.width + 1, r.height + 1);
     }
     if (el.localName === 'img') {
-      const nw = el.naturalWidth, nh = el.naturalHeight, k = Math.max(r.width / nw, r.height / nh), sw = r.width / k, sh = r.height / k;
-      if (cs.filter !== 'none') c.filter = cs.filter;
+      const nw = el.naturalWidth, nh = el.naturalHeight, k = Math[cs.objectFit === 'contain' ? 'min' : 'max'](r.width / nw, r.height / nh), sw = r.width / k, sh = r.height / k;
+      if (cs.filter !== 'none') c.filter = cs.filter; c.imageSmoothingEnabled = cs.imageRendering !== 'pixelated';
       if (nw) c.drawImage(el, (nw - sw) / 2, (nh - sh) / 2, sw, sh, r.x, r.y, r.width, r.height);
     } else if (el.localName === 'svg') {
       c.translate(r.x, r.y); c.scale(r.width / el.viewBox.baseVal.width, r.height / el.viewBox.baseVal.height); c.fillStyle = c.strokeStyle = cs.color; c.lineWidth = parseFloat(cs.strokeWidth); c.lineCap = c.lineJoin = 'round';
-      el.querySelectorAll('path').forEach((p) => { const d = new Path2D(p.getAttribute('d')); if (cs.stroke === 'none') c.fill(d, 'evenodd'); else c.stroke(d); });
+      for (const p of el.querySelectorAll('path, circle, rect')) {
+        const n = (k) => p[k].baseVal.value, d = new Path2D(p.getAttribute('d') || ''), ps = look(p);
+        if (p.localName === 'circle') d.arc(n('cx'), n('cy'), n('r'), 0, 7); else if (p.localName === 'rect') d.roundRect(n('x'), n('y'), n('width'), n('height'), n('rx'));
+        if (ps.stroke === 'none') c.fill(d, 'evenodd'); else c.stroke(d);
+      }
+    } else if (el.localName === 'input') {
+      c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; c.textBaseline = 'middle'; c.fillStyle = el.value ? cs.color : look(el, '::placeholder').color; c.fillText(el.value || el.placeholder, r.x, r.y + r.height / 2);
     } else for (const n of el.childNodes) {
       if (n.nodeType === 1) { paint(c, n); continue; }
       if (n.nodeType !== 3 || !n.data.trim()) continue;
-      const lines = [], g = document.createRange();
+      const lines = [], g = n.ownerDocument.createRange();
       for (let i = 0; i < n.length; i++) {
         g.setStart(n, i); g.setEnd(n, i + 1); const b = g.getBoundingClientRect(); if (!b.width) continue;
         const l = lines.at(-1);
@@ -994,6 +1005,7 @@ void main() {
       c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; c.textBaseline = 'middle';
       for (const l of lines) {
         if (cs.display === 'inline' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') { c.fillStyle = cs.backgroundColor; c.fillRect(l.x, l.y - 2, l.r - l.x, l.h + 4); }
+        const halo = cs.textShadow.match(/^(rgba?\([^)]+\)) \S+ \S+ ([\d.]+)px/); if (halo) { c.shadowColor = halo[1]; c.shadowBlur = halo[2] * c.getTransform().a; }
         c.fillStyle = cs.color; c.fillText(l.s.trimEnd(), l.x, l.y + l.h / 2);
       }
     }
@@ -1011,6 +1023,17 @@ void main() {
       const cv = Object.assign(document.createElement('canvas'), { width: Math.round(r.width * scale), height: Math.round(r.height * scale) }), c = cv.getContext('2d');
       const b = stage.getBoundingClientRect(), css = getComputedStyle(document.documentElement);
       c.scale(scale, scale); c.translate(-r.x, -r.y); c.fillStyle = css.backgroundColor; c.fillRect(r.x, r.y, r.width, r.height);
+      const ss = getComputedStyle(stage), open = !bare();
+      c.beginPath(); c.roundRect(b.x, b.y, b.width, b.height, parseFloat(ss.borderRadius) || 0); c.fillStyle = ss.backgroundColor; c.fill(); if (parseFloat(ss.outlineWidth)) { c.strokeStyle = ss.outlineColor; c.lineWidth = 1; c.stroke(); }
+      paint(c, $('camel').querySelector('img'));
+      const box = () => {                                // the drop box over its glass, or the open panel
+        const p = panel.getBoundingClientRect(), g = !open && stage.matches('.glow:not(.over)') && window.glowNow?.(), q = g && g.getBoundingClientRect();
+        if (g) c.drawImage(g, q.x, q.y, q.width, q.height);
+        c.save(); c.beginPath(); c.roundRect(p.x, p.y, p.width, p.height, 10);
+        if (open) { c.strokeStyle = css.getPropertyValue('--edge'); c.lineWidth = 2; c.stroke(); }
+        c.clip(); c.translate(p.x, p.y); paint(c, w.document.body); c.restore();
+      };
+      if (!open) box();
       paint(c, $('menubar')); if (dock.offsetHeight) paint(c, dock); paint(c, document.querySelector('footer'));
       c.translate(b.x, b.y); c.strokeStyle = css.getPropertyValue('--line'); c.lineWidth = 1;
       for (const [o] of sprites) {
@@ -1021,37 +1044,59 @@ void main() {
         if (o.in) continue;
         c.drawImage(s, o.x - 4, o.y - 4, o.w + 8, o.h + 8);
       }
+      if (open) { c.translate(-b.x, -b.y); box(); }
       return cv;
     };
   }
 
-  // ---------- capture region / window: the panel steps aside, as in the app ----------
-  const aside = (on) => { capturing = on; stage.classList.toggle('capturing', on); };
-  // what Window can pick, front to back: the files, and behind them this whole page
-  const windows = () => [...stack.filter((o) => !o.in).reverse().map((o) => o.el.getBoundingClientRect()), new DOMRect(0, 0, innerWidth, innerHeight)];
+  // ---------- capture region / window: the panel stays where it is, and is in the picture ----------
+  const busy = (on) => { capturing = on; stage.classList.toggle('capturing', on); };
+  // what Window can pick, front to back: the files, the box (in front of them when it's open), and behind them this whole page
+  const windows = () => {
+    const files = stack.filter((o) => !o.in).reverse().map((o) => o.el.getBoundingClientRect()), s = stage.getBoundingClientRect(), b = new DOMRect(box.x + s.x, box.y + s.y, box.width, box.height);
+    return [...(bare() ? [...files, b] : [b, ...files]), new DOMRect(0, 0, innerWidth, innerHeight)];
+  };
+  // macOS's own pointers, measured from its screenshot tool: a crosshair with two numbers by it, and for windows a camera
+  const CROSS = `<mask id="gap"><path d="M-20-20h40v40h-40z" fill="#fff"/><path d="M-11 0h23v1h-23zM0-11h1v23h-1z"/></mask><g mask="url(#gap)"><path d="M-12-1h11v-11h3v11h11v3h-11v11h-3v-11h-11z" fill="#fff" fill-opacity=".19"/><circle cx=".5" cy=".5" r="6" fill="#323232" fill-opacity=".15" stroke="#4b4b4b" stroke-opacity=".47"/></g>
+    <path d="M-11 0H0v1h-11zM1 0h11v1H1zM0-11h1V0H0zM0 1h1v11H0z" fill-opacity=".75"/><path d="M0 0h1v1H0z" fill="#323232" fill-opacity=".27"/><text fill="#fff" fill-opacity=".66"/><text fill="#fff" fill-opacity=".66"/><text/><text/>`;
+  const CAMERA = `<g transform="translate(-14 -11)"><path stroke="#fff" stroke-width="2" paint-order="stroke" d="M6.56 18.5C5.71 18.5 5.07 18.29 4.64 17.87C4.21 17.45 4 16.82 4 15.98L4 7.51C4 6.68 4.21 6.05 4.64 5.63C5.07 5.21 5.71 5 6.56 5L8.98 5C9.3 5 9.54 4.96 9.69 4.88C9.84 4.8 10.01 4.66 10.19 4.46L10.84 3.73C11.05 3.5 11.27 3.33 11.51 3.21C11.75 3.09 12.08 3.03 12.5 3.03L15.51 3.03C15.92 3.03 16.26 3.09 16.5 3.21C16.74 3.33 16.97 3.5 17.17 3.73L17.82 4.46C17.94 4.6 18.06 4.7 18.16 4.78C18.26 4.86 18.37 4.91 18.5 4.95C18.63 4.98 18.81 5 19.02 5L21.44 5C22.29 5 22.93 5.21 23.36 5.63C23.79 6.05 24 6.68 24 7.51L24 15.98C24 16.82 23.79 17.45 23.36 17.87C22.93 18.29 22.29 18.5 21.44 18.5Z"/><circle cx="14" cy="11.5" r="4.25" fill="none" stroke="#fff" stroke-width="1.5"/><circle cx="20" cy="7" r="1" fill="#fff"/></g>`;
+  function pointer(mode, cap) {
+    const a = document.createElementNS(NS, 'svg'), t = (a.id = 'arrow', a.innerHTML = mode === 'window' ? CAMERA : CROSS, cap.append(a), a.querySelectorAll('text')); let left = false, up = false;
+    return ([x, y], size) => {                           // the numbers: where it is, or once it's dragging, how big
+      a.style.transform = `translate(${x}px, ${y}px)`; a.style.visibility = 'visible'; if (!t.length) return;
+      if (x <= 32) left = false; else if (x + 32 >= innerWidth) left = true;   // near a side they change to the other, and stay there
+      if (y <= 32) up = false; else if (y + 32 >= innerHeight) up = true;
+      (size || [x, y]).forEach((n, i) => [t[i], t[i + 2]].forEach((e, black) => {   // white, then black a point up and to the left
+        e.textContent = Math.trunc(n).toLocaleString(); e.setAttribute('text-anchor', left ? 'end' : 'start');
+        e.setAttribute('x', (left ? -7 : 8) - black); e.setAttribute('y', (up ? [-12, -2] : [11, 20])[i] - black);
+      }));
+    };
+  }
+  let spot = null; const spotted = (e) => { const f = e.view !== window && panel.getBoundingClientRect(); spot = [e.clientX + (f ? f.x : 0), e.clientY + (f ? f.y : 0)]; };   // where the pointer last was, for the new one to start there
+  addEventListener('pointermove', spotted, true);
   function pick(mode) {
     return new Promise((ok) => {
-      const cap = document.createElement('div'), sel = document.createElement('i'); cap.id = 'cap'; cap.className = mode; cap.append(sel); document.body.append(cap);
+      const cap = document.createElement('div'), sel = document.createElement('i'); cap.id = 'cap'; cap.className = mode; cap.append(sel); document.body.append(cap); const point = pointer(mode, cap); if (spot) point(spot);
       let a = null, r = null;
       const show = () => { sel.style.display = r ? 'block' : 'none'; if (r) Object.assign(sel.style, { left: r.x + 'px', top: r.y + 'px', width: r.width + 'px', height: r.height + 'px' }); };
       const done = (v) => { cap.remove(); removeEventListener('keydown', key, true); ok(v); };
       const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } };
       const under = (e) => windows().find((r) => inside(e.clientX, e.clientY, r));
       addEventListener('keydown', key, true); window.focus();
-      cap.onpointerdown = (e) => { if (e.button) return; cap.setPointerCapture(e.pointerId); a = [e.clientX, e.clientY]; };
+      cap.onpointerdown = (e) => { if (e.button) return; cap.setPointerCapture(e.pointerId); a = [e.clientX, e.clientY]; point(a, [0, 0]); };
       cap.onpointermove = (e) => {
         if (mode === 'window') r = under(e);
         else if (a) r = new DOMRect(Math.min(a[0], e.clientX), Math.min(a[1], e.clientY), Math.abs(a[0] - e.clientX), Math.abs(a[1] - e.clientY));
-        show();
+        show(); point([e.clientX, e.clientY], a && r && [r.width, r.height]);
       };
       cap.onpointerup = (e) => { if (!a) return; if (mode === 'window') r = under(e); done(r && r.width > 7 && r.height > 7 ? r : null); };
     });
   }
   async function screenshot(mode) {
     if (capturing) return null;
-    aside(true);
+    busy(true);
     try { const r = await pick(mode); return r && camera()(r).toDataURL('image/png'); }
-    finally { aside(false); }
+    finally { busy(false); }
   }
 
   // ---------- record: the app's own area picker and Stop bar over this page; the frames play back as one picture ----------
@@ -1063,7 +1108,7 @@ void main() {
   const once = (f, ...names) => new Promise((ok) => names.forEach((n) => f.addEventListener(n, (e) => ok(e), { once: true })));
   async function record() {
     if (capturing) return null;
-    aside(true);
+    busy(true);
     const extra = [];
     try {
       const reg = over('app/region.html?v=9f5df709', 'inset:0;width:100%;height:100%'); extra.push(reg);
@@ -1088,7 +1133,7 @@ void main() {
         + frames.map((f, i) => `<image ${i ? `class="f" style="animation-delay:${i * MS}ms"` : ''} width="${iw}" height="${ih}" href="${f}"/>`).join('') + '</svg>';
       clip = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
       return 'Screen Recording.gif';
-    } finally { leave = null; extra.forEach((n) => n.remove()); aside(false); }
+    } finally { leave = null; extra.forEach((n) => n.remove()); busy(false); }
   }
 
   // ---------- keys: ⌘⇧6 to 9 run the tools and Esc gets out, from anywhere on the page, as in the app ----------
@@ -1168,7 +1213,7 @@ void main() {
     let overT; new MutationObserver(() => {              // over the box, or dropped and still being read: back only a moment after it has left
       clearTimeout(overT); if (d.body.classList.contains('dragging')) stage.classList.add('over'); else overT = setTimeout(() => stage.classList.remove('over'), 250);
     }).observe(d.body, { attributes: true, attributeFilter: ['class'] });
-    tour([...d.querySelectorAll('.dz')], (b, leave = false) => { dz.classList.toggle('leaving', leave); dz.classList.toggle('touring', !b); }, () => !small.matches && !calm.matches && !document.hidden && bare() && stage.classList.contains('ready') && !stage.matches('.grab, .incoming, .capturing')
+    tour([...d.querySelectorAll('.dz')], (b, leave = false) => { dz.classList.toggle('leaving', leave); dz.classList.toggle('touring', !b); }, () => !small.matches && !calm.matches && !document.hidden && bare() && stage.classList.contains('ready') && !stage.matches('.grab, .incoming')
       && !d.body.classList.contains('dragging') && !d.querySelector('.dz:is(:hover, :focus-visible), textarea:focus'));
     const js = d.createElement('script');                // the panel's own state, which its script keeps to itself
     js.textContent = `window.panelApp = { state, hush: () => clearTimeout(snapTimer), };`; d.body.append(js); app = w.panelApp; w.$ = (id) => d.getElementById(id);
@@ -1185,7 +1230,7 @@ void main() {
 
     panel.style.height ||= '694px';
     d.addEventListener('dragover', () => { inner = performance.now(); });
-    w.addEventListener('keydown', keys, true);
+    w.addEventListener('keydown', keys, true); w.addEventListener('pointermove', spotted, true);
     // Tab walks the page as usual (in the app it switches views), and the keys that pick and connect channels do nothing: there are only ghosts
     w.addEventListener('keydown', (e) => {
       if (e.key === 'Tab' || (!bare() && ((e.metaKey && e.shiftKey && /^(Enter|Digit1)$/.test(e.code)) || (e.target.id === 'q' && /^(Enter|Arrow(Up|Down))$/.test(e.key))))) e.stopImmediatePropagation();
