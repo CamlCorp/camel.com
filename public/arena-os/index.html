@@ -1180,15 +1180,16 @@ void main() {
       .dropzone.touring .dz:not(:hover, :focus-visible, .now) .hint > * { transition: opacity .25s, visibility .25s; }
       .dropzone.leaving > .hint:not(.drop) > * { opacity: 0; transition: opacity ${OUT}ms ease-in-out !important; }
       .dropzone:has(.dz.now) > .hint:not(.drop) > * { visibility: hidden; opacity: 0; transition: none !important; }
-      .own { flex-shrink: 0; padding: 11px 0 21px; font-weight: bold; color: var(--fg); }
+      .own { flex-shrink: 0; padding: 11px 0 15px; font-weight: bold; color: var(--fg); }
       .own h2 { height: 33px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid; font-size: 14px; }
-      .own a { margin-top: 10px; height: 42px; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #0a0a0a; font-size: 15px; text-decoration: none; cursor: pointer;
+      .own .get { margin-top: 10px; height: 42px; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #0a0a0a; font-size: 15px; text-decoration: none; cursor: pointer;
         /* silver, as the app icon's folder: its shading and lit top edge, a soft band of light across it, and letters cut in (lit along their foot) */
         background: linear-gradient(100deg, #fff0 22%, #ffffff61 42%, #ffffff24 54%, #fff0 74%), linear-gradient(#d6d6d6, #b3b3b3);
         box-shadow: inset 0 1px #f7f7f7, inset 0 -1px #8f8f8f, inset 1px 0 #ffffff4d, inset -1px 0 #ffffff4d, 0 0 0 1px #0000001f, 0 2px 4px #0000004d; text-shadow: 0 1px #fff9; }
-      .own a .icon { filter: drop-shadow(0 1px #fff9); }
-      .own a:hover { background: linear-gradient(100deg, #fff0 12%, #ffffff8c 42%, #ffffff40 58%, #fff0 86%), linear-gradient(#e2e2e2, #bebebe); }
-      .own a:active { background: linear-gradient(#a8a8a8, #c2c2c2); box-shadow: inset 0 1px 3px #0000008c, inset 0 -1px #e6e6e6, 0 0 0 1px #0000001f; }   /* pressed in: the light turns over */ .own a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+      .own .get .icon { filter: drop-shadow(0 1px #fff9); }
+      .own .get:hover { background: linear-gradient(100deg, #fff0 12%, #ffffff8c 42%, #ffffff40 58%, #fff0 86%), linear-gradient(#e2e2e2, #bebebe); }
+      .own .get:active { background: linear-gradient(#a8a8a8, #c2c2c2); box-shadow: inset 0 1px 3px #0000008c, inset 0 -1px #e6e6e6, 0 0 0 1px #0000001f; }   /* pressed in: the light turns over */ .own .get:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+      .own .intel { display: block; width: fit-content; margin: 9px auto 0; padding: 2px 6px; border-radius: 3px; color: var(--meta); font-size: 12px; line-height: 16px; font-weight: normal; text-decoration: none; } .own .intel u { text-underline-offset: 2px; } .own .intel .icon { display: inline-block; margin: 0 4px 0 2px; vertical-align: -1.5px; transform: rotate(-90deg); } .own .intel:hover { color: var(--fg); } .own .intel:focus-visible { outline: 2px solid var(--focus); }
       .site { display: flex; flex-shrink: 0; padding: 10px; margin: -10px; border-radius: 3px; cursor: pointer; } .site:focus-visible { outline: 2px solid var(--focus); outline-offset: -4px; }
       header { -webkit-app-region: no-drag; } .resize, .grip { display: none; }
       .grid { max-height: var(--gridmax, 220px); }
@@ -1203,7 +1204,9 @@ void main() {
     Object.assign(site, { className: 'site', href: 'https://www.are.na/', target: '_blank', rel: 'noopener', title: 'Are.na', draggable: false });
     site.setAttribute('aria-label', 'Are.na'); mark.replaceWith(site); site.append(mark);
     const own = d.createElement('div'); own.className = 'own';
-    own.innerHTML = `<h2>Add to your own desktop</h2><a href="${$('dl').href}" target="_top" draggable="false">Download for Mac<svg class="icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v10M3.5 7.5 8 12l4.5-4.5"/></svg></a>`;
+    const down = (n) => `<svg class="icon" width="${n}" height="${n}" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v10M3.5 7.5 8 12l4.5-4.5"/></svg>`;
+    own.innerHTML = `<h2>Add to your own desktop</h2><a class="get" href="${$('dl').href}" target="_top" draggable="false">Download for Mac${down(14)}</a><a class="intel" target="_top" draggable="false">Intel Mac? ${down(11)}<u>Download</u></a>`;
+    const intel = own.querySelector('.intel'), other = () => { intel.href = $('dl').href.replace(/(-arm64)?\.dmg$/, '-x64.dmg'); }; other(); intel.addEventListener('click', other);   // the same release, whichever the Dock's link has by then
     d.getElementById('connect').append(own);
     w.setDzLabel = () => {};                             // the app's own, script-driven hints
     for (const b of d.querySelectorAll('.dz')) { b.setAttribute('aria-label', b.dataset.tip.split('|')[0]); b.insertAdjacentHTML('beforeend', `<span class="hint" aria-hidden="true">${hint(b.dataset.tip)}</span>`); }
