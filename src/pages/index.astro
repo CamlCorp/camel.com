@@ -10,12 +10,7 @@ import { getCollection } from "astro:content";
 const allWork = await getCollection("work");
 
 const latinStart = (str: string) => str.match(/[a-zA-Z].*/)?.[0] ?? str;
-// arenaOS isn't a work entry: it has a page of its own, in public/arena-os
-const items = [
-  ...allWork.map((post) => ({ title: post.data.title, post })),
-  { title: "arenaOS", post: null },
-];
-items.sort((a, b) => latinStart(a.title).localeCompare(latinStart(b.title)));
+allWork.sort((a, b) => latinStart(a.data.title).localeCompare(latinStart(b.data.title)));
 ---
 
 <style>
@@ -38,9 +33,6 @@ items.sort((a, b) => latinStart(a.title).localeCompare(latinStart(b.title)));
   a:hover {
     text-decoration: underline;
   }
-  .arena {
-    color: var(--txtColor);
-  }
   img {
     width: 72px;
     object-fit: cover;
@@ -52,19 +44,12 @@ items.sort((a, b) => latinStart(a.title).localeCompare(latinStart(b.title)));
 <BaseLayout title={title} description={meta} image={image.src}>
   <ul>
     {
-      items.map(({ post }: any) => post ? (
+      allWork.map((post: any) => (
         <li>
           <a href={`/work/${post.id}/`}>
             <Image src={post.data.image} alt={post.data.imgAlt} />
           </a>
           <GetWork post={post} />
-        </li>
-      ) : (
-        <li>
-          <a href="/arena-os">
-            <img src="/arena-os/apple-touch-icon.png" alt="The arenaOS app icon: a grey folder with two stars" width="72" height="72" />
-          </a>
-          <a class="arena" href="/arena-os">arenaOS [software]</a>
         </li>
       ))
     }
